@@ -54,11 +54,21 @@ NOMAD-OS/
 ```
 
 ## Build
-Open this directory in Android Studio (Giraffe or newer), install Android SDK 35, then run:
-```bash
-./gradlew assembleDebug
+The build scripts set up everything a debug build needs (JDK 17+, Android SDK command-line tools, Android 35, build-tools 35.0.0), build the APK and copy it to `dist/`.
+
+Windows: double-click `build.cmd`, or run it from a terminal:
+```bat
+build.cmd -AcceptLicenses
 ```
-The project uses Gradle Kotlin DSL and a version catalog.
+
+macOS / Linux:
+```bash
+./build.sh --accept-licenses
+```
+
+Options: accept licenses (`-AcceptLicenses` / `--accept-licenses`, otherwise you are prompted once), clean first (`-Clean` / `--clean`), install on a USB-connected phone with adb (`-Install` / `--install`). Set `ANDROID_HOME` or `JAVA_HOME` to use an existing SDK or JDK.
+
+If you already have Android Studio and SDK 35, `./gradlew assembleDebug` works directly. The project uses Gradle Kotlin DSL and a version catalog.
 
 ## Important limitations
 No app can be literally fault-proof. This foundation is designed to grow toward fault tolerance, data integrity, offline operation, backups, and recoverability. Visa rules, tax rules, live prices, and booking availability must be sourced and timestamped before being treated as verified. The app must never infer work authorization or immigration status.
