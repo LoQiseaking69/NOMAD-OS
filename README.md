@@ -16,16 +16,17 @@
   </p>
 </div>
 
-## Current implementation status
+## Current implementation status (v0.2.0)
 
-This repository is the initial runnable foundation, not a finished travel/immigration authority. It includes:
-- Native Kotlin + Jetpack Compose application shell
-- Finance dashboard seeded with the user's planning baseline
-- Protected emergency reserve calculation
-- Destination catalog for Georgia, China, Vietnam, and Japan
-- Explicit exclusion of Thailand
-- Local Room database foundation
-- Clear separation between estimates, actual transactions, and verified external facts
+An offline-first first build of every milestone below. All data stays on the device.
+
+- **Command center:** spendable balance, protected reserve status, runway forecast, deadlines, income milestones, current or next stay.
+- **Finance:** ledger of actual transactions, recurring income (recorded only when you confirm it arrived), monthly budgets by category, reserve lock that blocks expenses dipping into the reserve unless marked as an emergency withdrawal, runway from recent spending or from your destination estimate.
+- **Travel:** destination catalog (Zhengzhou cannot be removed, Thailand is rejected everywhere), your own monthly cost estimates per destination, itinerary with overlap checks and prorated cost, bookings marked confirmed only with a confirmation reference.
+- **Comply:** immigration and tax rules, each with source URL, jurisdiction, retrieval date, effective and expiry dates and verification status; stay-limit checks (per entry or rolling window) against your itinerary; work permission shown as not established unless a source says otherwise; re-verify flag after 90 days; tax-residency day counts per country.
+- **Safety:** document vault encrypted with AES-256-GCM using a key in the Android Keystore; insurance, health, connectivity and emergency-contact records; shareable emergency packet; JSON backup and restore.
+- **Reminders:** notifications at 9:00 on the due day for stay limits (7 days ahead), document, cover and rule expiry (30 days ahead), and your own reminders.
+- **Quality:** unit tests for the finance, travel, compliance and money logic (run by the build scripts); content descriptions and heading semantics for screen readers.
 
 ## Baseline profile
 - Starting capital: USD 10,000
@@ -37,20 +38,19 @@ This repository is the initial runnable foundation, not a finished travel/immigr
 ## Repository layout
 ```
 NOMAD-OS/
-├── app/                                  Android application module
-│   ├── build.gradle.kts                  App build config (SDK 35, min 26, Compose, Room via KSP)
-│   └── src/main/
-│       ├── AndroidManifest.xml
-│       └── java/com/hermitech/nomados/
-│           ├── MainActivity.kt           Compose UI shell and dashboards
-│           └── data/                     Room database, DAO, finance models
-├── docs/
-│   └── PRODUCT_SCOPE.md                  Core modules and non-negotiable data rules
-├── gradle/
-│   └── libs.versions.toml                Version catalog (AGP, Kotlin, Compose, Room)
-├── build.gradle.kts                      Root build (plugin declarations)
-├── settings.gradle.kts                   Module and repository settings
-└── gradle.properties
+├── app/src/main/java/com/hermitech/nomados/
+│   ├── MainActivity.kt        Navigation shell (Command, Finance, Travel, Comply, Safety)
+│   ├── NomadViewModel.kt      App state and actions
+│   ├── domain/                Pure Kotlin rules: finance, travel, compliance, reminders (unit tested)
+│   ├── data/                  Room entities, DAO, database, seed data, backup codec, emergency packet
+│   ├── security/              Keystore encryption and document vault
+│   ├── reminders/             Notification scheduling
+│   └── ui/                    Compose screens and shared components
+├── app/src/test/              Unit tests for domain/
+├── build.cmd, build.ps1       Windows build script
+├── build.sh                   macOS / Linux build script
+├── docs/PRODUCT_SCOPE.md      Core modules and non-negotiable data rules
+└── gradle/                    Wrapper and version catalog
 ```
 
 ## Build
@@ -66,17 +66,41 @@ macOS / Linux:
 ./build.sh --accept-licenses
 ```
 
-Options: accept licenses (`-AcceptLicenses` / `--accept-licenses`, otherwise you are prompted once), clean first (`-Clean` / `--clean`), install on a USB-connected phone with adb (`-Install` / `--install`). Set `ANDROID_HOME` or `JAVA_HOME` to use an existing SDK or JDK.
+Options (Windows / macOS-Linux):
+- `-AcceptLicenses` / `--accept-licenses`: accept the SDK licenses without the prompt
+- `-Install` / `--install`: install on a USB-connected phone with adb
+- `-Release` / `--release`: build the release APK
+- `-SkipTests` / `--skip-tests`: skip unit tests
+- `-Clean` / `--clean`: clean first
+
+Set `ANDROID_HOME` or `JAVA_HOME` to use an existing SDK or JDK. The debug build installs as `com.hermitech.nomados.debug`, so it can sit beside a release build.
+
+### Release signing
+Create `keystore.properties` in the repo root (git-ignored) to sign release builds:
+```
+storeFile=nomad-release.jks
+storePassword=...
+keyAlias=nomad
+keyPassword=...
+```
+Without it, `-Release` produces `dist/NOMAD-OS-<version>-release-unsigned.apk`.
 
 If you already have Android Studio and SDK 35, `./gradlew assembleDebug` works directly. The project uses Gradle Kotlin DSL and a version catalog.
 
 ## Important limitations
 No app can be literally fault-proof. This foundation is designed to grow toward fault tolerance, data integrity, offline operation, backups, and recoverability. Visa rules, tax rules, live prices, and booking availability must be sourced and timestamped before being treated as verified. The app must never infer work authorization or immigration status.
 
-## Next implementation milestones
-1. Transaction ledger, recurring income, budgets, runway, and reserve lock.
-2. Destination cost models and itinerary planner.
-3. Immigration source registry with effective dates and reminders.
-4. Encrypted document vault and emergency packet.
-5. Insurance, healthcare, tax-residency, connectivity, and offline sync.
-6. Automated tests, backup/restore, accessibility, and release pipeline.
+## Milestones
+1. [x] Transaction ledger, recurring income, budgets, runway, and reserve lock.
+2. [x] Destination cost models and itinerary planner.
+3. [x] Immigration source registry with effective dates and reminders.
+4. [x] Encrypted document vault and emergency packet.
+5. [x] Insurance, healthcare, tax-residency, connectivity, and offline backup.
+6. [x] Automated tests, backup/restore, accessibility, and release build.
+
+### Not in this first build
+- Multi-currency conversion: other-currency transactions are kept but not counted, since no exchange rate is recorded.
+- Cloud sync between devices: backups are manual JSON files.
+- Vault files cannot move to a new phone: their key lives in this phone's Keystore.
+- Reminders are re-registered when the app opens; after a reboot they return the next time you open it.
+- No live visa, tax or price feeds. Every fact is one you enter with its source.

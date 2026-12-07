@@ -5,21 +5,25 @@ Sets up everything a debug build needs, then builds the APK:
   1. Finds a JDK 17+ (or downloads a portable Temurin 17 into .tools\).
   2. Finds the Android SDK (or downloads Google's command-line tools).
   3. Installs platform-tools, Android 35 and build-tools 35.0.0.
-  4. Writes local.properties and runs gradlew assembleDebug.
+  4. Writes local.properties, runs the unit tests, then builds the APK.
   5. Copies the APK to dist\ (and installs it with adb if asked).
 
 Usage (or double-click build.cmd):
-  .\build.cmd [-AcceptLicenses] [-Clean] [-Install]
+  .\build.cmd [-AcceptLicenses] [-Clean] [-Install] [-Release] [-SkipTests]
     -AcceptLicenses  accept the Android SDK licenses without prompting
     -Clean           run gradle clean first
     -Install         install the APK on a connected device with adb
+    -Release         build the release APK (signed if keystore.properties exists)
+    -SkipTests       skip the unit tests
 
 Environment overrides: ANDROID_HOME (SDK location), JAVA_HOME (JDK location).
 #>
 param(
     [switch]$AcceptLicenses,
     [switch]$Clean,
-    [switch]$Install
+    [switch]$Install,
+    [switch]$Release,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -158,23 +162,31 @@ Set-Content -Path 'local.properties' -Value ("sdk.dir=" + ($Sdk -replace '\\', '
 
 $tasks = @()
 if ($Clean) { $tasks += 'clean' }
-$tasks += 'assembleDebug'
+$variant = if ($Release) { 'release' } else { 'debug' }
+$cap = if ($Release) { 'Release' } else { 'Debug' }
+if (-not $SkipTests) { $tasks += "test${cap}UnitTest" }
+$tasks += "assemble$cap"
 Log "Running gradlew $($tasks -join ' ')"
 Run (Join-Path $Root 'gradlew.bat') ($tasks + '--console=plain')
 
 # ---- 5. Output ---------------------------------------------------------------
-$apk = Join-Path $Root 'app\build\outputs\apk\debug\app-debug.apk'
-if (-not (Test-Path $apk)) { Fail "Build finished but $apk was not found." }
+$outDir = Join-Path $Root "app\build\outputs\apk\$variant"
+$apk = Get-ChildItem $outDir -Filter '*.apk' -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $apk) { Fail "Build finished but no APK was found in $outDir." }
 $version = 'dev'
 $m = Select-String -Path 'app\build.gradle.kts' -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
 if ($m) { $version = $m.Matches[0].Groups[1].Value }
+$suffix = $variant
+if ($apk.Name -like '*unsigned*') { $suffix = "$variant-unsigned" }
 New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
-$out = Join-Path $Root "dist\NOMAD-OS-$version-debug.apk"
-Copy-Item $apk $out -Force
+$out = Join-Path $Root "dist\NOMAD-OS-$version-$suffix.apk"
+Copy-Item $apk.FullName $out -Force
 $sizeMb = [math]::Round((Get-Item $out).Length / 1MB, 1)
 Log "APK ready: $out ($sizeMb MB)"
+if ($suffix -like '*unsigned*') { Log "Release APK is unsigned: add keystore.properties to sign it (see README)." }
 
 if ($Install) {
+    if ($suffix -like '*unsigned*') { Fail "An unsigned APK can't be installed. Build debug, or add a release key." }
     $adb = Join-Path $Sdk 'platform-tools\adb.exe'
     cmd /c "`"$adb`" get-state >nul 2>&1"
     if ($LASTEXITCODE -ne 0) { Fail "No device found by adb. Connect a phone with USB debugging on." }

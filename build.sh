@@ -5,13 +5,15 @@
 #   1. Finds a JDK 17+ (or downloads a portable Temurin 17 into .tools/).
 #   2. Finds the Android SDK (or downloads Google's command-line tools).
 #   3. Installs platform-tools, Android 35 and build-tools 35.0.0.
-#   4. Writes local.properties and runs ./gradlew assembleDebug.
+#   4. Writes local.properties, runs the unit tests, then builds the APK.
 #   5. Copies the APK to dist/ (and installs it with adb if asked).
 #
-# Usage: ./build.sh [--accept-licenses] [--clean] [--install]
+# Usage: ./build.sh [--accept-licenses] [--clean] [--install] [--release] [--skip-tests]
 #   --accept-licenses  accept the Android SDK licenses without prompting
 #   --clean            run gradle clean first
 #   --install          install the APK on a connected device with adb
+#   --release          build the release APK (signed if keystore.properties exists)
+#   --skip-tests       skip the unit tests
 #
 # Environment overrides: ANDROID_HOME (SDK location), JAVA_HOME (JDK location).
 
@@ -28,12 +30,16 @@ JDK_MAJOR=17
 ACCEPT_LICENSES=0
 CLEAN=0
 INSTALL=0
+RELEASE=0
+SKIP_TESTS=0
 for arg in "$@"; do
   case "$arg" in
     --accept-licenses) ACCEPT_LICENSES=1 ;;
     --clean) CLEAN=1 ;;
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    --release) RELEASE=1 ;;
+    --skip-tests) SKIP_TESTS=1 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -153,20 +159,33 @@ chmod +x ./gradlew
 
 tasks=()
 (( CLEAN )) && tasks+=(clean)
-tasks+=(assembleDebug)
+if (( RELEASE )); then
+  (( SKIP_TESTS )) || tasks+=(testReleaseUnitTest)
+  tasks+=(assembleRelease)
+  VARIANT=release
+else
+  (( SKIP_TESTS )) || tasks+=(testDebugUnitTest)
+  tasks+=(assembleDebug)
+  VARIANT=debug
+fi
 log "Running ./gradlew ${tasks[*]}"
 ./gradlew "${tasks[@]}" --console=plain
 
 # ---- 5. Output ---------------------------------------------------------------
-APK="app/build/outputs/apk/debug/app-debug.apk"
-[[ -f "$APK" ]] || fail "Build finished but $APK was not found."
+OUTDIR="app/build/outputs/apk/$VARIANT"
+APK="$(ls "$OUTDIR"/*.apk 2>/dev/null | head -n1 || true)"
+[[ -n "$APK" && -f "$APK" ]] || fail "Build finished but no APK was found in $OUTDIR."
 VERSION="$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+SUFFIX="$VARIANT"
+[[ "$APK" == *unsigned* ]] && SUFFIX="$VARIANT-unsigned"
 mkdir -p dist
-OUT="dist/NOMAD-OS-${VERSION:-dev}-debug.apk"
+OUT="dist/NOMAD-OS-${VERSION:-dev}-$SUFFIX.apk"
 cp "$APK" "$OUT"
 log "APK ready: $ROOT/$OUT ($(du -h "$OUT" | cut -f1))"
+[[ "$SUFFIX" == *unsigned* ]] && log "Release APK is unsigned: add keystore.properties to sign it (see README)."
 
 if (( INSTALL )); then
+  [[ "$SUFFIX" == *unsigned* ]] && fail "An unsigned APK can't be installed. Build debug, or add a release key."
   ADB="$SDK/platform-tools/adb"
   "$ADB" get-state >/dev/null 2>&1 || fail "No device found by adb. Connect a phone with USB debugging on."
   log "Installing on device"
