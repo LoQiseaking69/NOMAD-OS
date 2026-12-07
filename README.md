@@ -1,21 +1,7 @@
 # NOMAD OS
 
 <div align="center">
-  <img
-    src="assets/nomad-os-readme-banner.png"
-    alt="NOMAD OS — Your International Lifestyle Command Center"
-    width="100%"
-  />
-</div>
-
-<br/>
-
-<div align="center">
-
-  **PLAN • TRAVEL • LIVE • THRIVE**
-
-  *Your entire international lifestyle, managed in one place.*
-
+  <img src="https://raw.githubusercontent.com/LoQiSeaking69/NOMAD-OS/main/assets/nomad-os-readme-banner.png" alt="NOMAD OS" width="100%">
 </div>
 
 Offline-first Android command center for an international nomadic lifestyle.
