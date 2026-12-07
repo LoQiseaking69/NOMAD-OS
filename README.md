@@ -1,10 +1,20 @@
-# NOMAD OS
-
 <div align="center">
-  <img src="https://raw.githubusercontent.com/LoQiSeaking69/NOMAD-OS/main/assets/nomad-os-readme-banner.png" alt="NOMAD OS" width="100%">
-</div>
+  <img
+    src="https://raw.githubusercontent.com/LoQiSeaking69/NOMAD-OS/main/assets/nomad-os-readme-banner.png"
+    alt="NOMAD OS — Your International Lifestyle Command Center"
+    width="100%"
+  />
 
-Offline-first Android command center for an international nomadic lifestyle.
+  <h1>NOMAD OS</h1>
+
+  <p>
+    <strong>Plan • Travel • Live • Thrive</strong>
+  </p>
+
+  <p>
+    Offline-first Android command center for managing an international nomadic lifestyle.
+  </p>
+</div>
 
 ## Current implementation status
 
