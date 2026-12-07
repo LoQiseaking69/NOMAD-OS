@@ -20,6 +20,25 @@ This repository is the initial runnable foundation, not a finished travel/immigr
 - Income milestones: USD 1,200 / 1,800 / 2,500
 - Destinations: Georgia, China (including Zhengzhou), Vietnam, Japan
 
+## Repository layout
+```
+NOMAD-OS/
+├── app/                                  Android application module
+│   ├── build.gradle.kts                  App build config (SDK 35, min 26, Compose, Room via KSP)
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       └── java/com/hermitech/nomados/
+│           ├── MainActivity.kt           Compose UI shell and dashboards
+│           └── data/                     Room database, DAO, finance models
+├── docs/
+│   └── PRODUCT_SCOPE.md                  Core modules and non-negotiable data rules
+├── gradle/
+│   └── libs.versions.toml                Version catalog (AGP, Kotlin, Compose, Room)
+├── build.gradle.kts                      Root build (plugin declarations)
+├── settings.gradle.kts                   Module and repository settings
+└── gradle.properties
+```
+
 ## Build
 Open this directory in Android Studio (Giraffe or newer), install Android SDK 35, then run:
 ```bash
