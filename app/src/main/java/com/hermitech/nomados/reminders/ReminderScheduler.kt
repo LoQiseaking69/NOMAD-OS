@@ -14,6 +14,7 @@ import com.hermitech.nomados.MainActivity
 import com.hermitech.nomados.data.NomadDatabase
 import com.hermitech.nomados.data.ReminderPlanner
 import com.hermitech.nomados.domain.AlarmPlanner
+import com.hermitech.nomados.domain.PlanGate
 import com.hermitech.nomados.domain.Reminder
 import com.hermitech.nomados.domain.ReminderEngine
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +39,8 @@ object ReminderScheduler {
     private const val EXTRA_KEY = "key"
     private const val PREFS = "nomad_reminders"
     private const val PREF_DELIVERED = "delivered_keys"
-    private val lock = Any()
+    /** One lock for planning and delivery; also stops an older database snapshot replacing a newer plan. */
+    private val gate = PlanGate()
 
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -49,7 +51,11 @@ object ReminderScheduler {
         )
     }
 
-    fun scheduleAll(context: Context, reminders: List<Reminder>, today: LocalDate = LocalDate.now()) = synchronized(lock) {
+    fun scheduleAll(context: Context, reminders: List<Reminder>, today: LocalDate = LocalDate.now()) {
+        gate.apply { applyPlan(context, reminders, today) }
+    }
+
+    private fun applyPlan(context: Context, reminders: List<Reminder>, today: LocalDate) {
         val am = context.getSystemService(AlarmManager::class.java)
         // Clear previously scheduled slots.
         for (i in 0 until AlarmPlanner.MAX_ALARMS) {
@@ -67,11 +73,16 @@ object ReminderScheduler {
 
     /** Rebuilds every reminder from the database and re-registers the alarms. */
     suspend fun rescheduleFromDatabase(context: Context, today: LocalDate = LocalDate.now()) {
+        // If the app plans from its live state while this read runs, that plan is newer: keep it.
+        val ticket = gate.ticket()
         val dao = NomadDatabase.get(context).nomadDao()
         val facts = dao.allFacts()
         val assessments = ReminderPlanner.assessments(dao.allLegs(), dao.allDestinations(), facts)
         val all = ReminderPlanner.build(assessments, facts, dao.allDocuments(), dao.allReadiness(), dao.allReminders(), today)
-        scheduleAll(context, ReminderEngine.upcoming(all, today), today)
+        val upcoming = ReminderEngine.upcoming(all, today)
+        if (gate.applyIfCurrent(ticket) { applyPlan(context, upcoming, today) } == null) {
+            Log.i(TAG, "Skipped a database resync: a newer plan was applied while it read")
+        }
     }
 
     private fun pendingIntent(context: Context, slot: Int, title: String, key: String, flags: Int): PendingIntent? {
@@ -79,8 +90,8 @@ object ReminderScheduler {
         return PendingIntent.getBroadcast(context, slot, intent, flags or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun markDelivered(context: Context, key: String) = synchronized(lock) {
-        if (key.isEmpty()) return
+    private fun markDelivered(context: Context, key: String) = gate.locked {
+        if (key.isEmpty()) return@locked
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val delivered = prefs.getStringSet(PREF_DELIVERED, null)?.toMutableSet() ?: mutableSetOf()
         if (delivered.add(key)) prefs.edit().putStringSet(PREF_DELIVERED, delivered).apply()
