@@ -48,16 +48,3 @@ class NomadRepository(private val db: NomadDatabase) {
         }
     }
 }
-
-data class BackupData(
-    val profile: PlanningProfileEntity?,
-    val transactions: List<TransactionEntity>,
-    val recurring: List<RecurringIncomeEntity>,
-    val budgets: List<BudgetEntity>,
-    val destinations: List<DestinationEntity>,
-    val legs: List<ItineraryLegEntity>,
-    val facts: List<SourcedFactEntity>,
-    val documents: List<DocumentEntity>,
-    val readiness: List<ReadinessItemEntity>,
-    val reminders: List<ReminderEntity>
-)

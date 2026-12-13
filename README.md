@@ -25,8 +25,9 @@ An offline-first first build of every milestone below. All data stays on the dev
 - **Travel:** destination catalog (Zhengzhou cannot be removed, Thailand is rejected everywhere), your own monthly cost estimates per destination, itinerary with overlap checks and prorated cost, bookings marked confirmed only with a confirmation reference.
 - **Comply:** immigration and tax rules, each with source URL, jurisdiction, retrieval date, effective and expiry dates and verification status; stay-limit checks (per entry or rolling window) against your itinerary; work permission shown as not established unless a source says otherwise; re-verify flag after 90 days; tax-residency day counts per country.
 - **Safety:** document vault encrypted with AES-256-GCM using a key in the Android Keystore; insurance, health, connectivity and emergency-contact records; shareable emergency packet; JSON backup and restore.
-- **Reminders:** notifications at 9:00 on the due day for stay limits (7 days ahead), document, cover and rule expiry (30 days ahead), and your own reminders.
-- **Quality:** unit tests for the finance, travel, compliance and money logic (run by the build scripts); content descriptions and heading semantics for screen readers.
+- **Reminders:** notifications at 9:00 on the due day for stay limits (7 days ahead), document, cover and rule expiry (30 days ahead), and your own reminders. Alarms are re-registered after a restart, an app update, a clock change or a time-zone change, and each reminder is notified once (editing data no longer repeats today's notifications).
+- **Backup safety:** a restored backup is checked first. Damaged files (repeated ids, unknown entries, negative amounts, vault file names outside the vault) are refused with nothing changed; data-rule breaks are repaired and listed (Thailand entries removed, Zhengzhou added back, confirmations without a reference set to planned, unsourced facts set to unverified). Files over 20 MB are refused.
+- **Quality:** unit tests for the finance, travel, compliance, money, reminder, alarm-planning, backup and vault-path logic (run by the build scripts); content descriptions and heading semantics for screen readers.
 
 ## Baseline profile
 - Starting capital: USD 10,000
@@ -44,7 +45,7 @@ NOMAD-OS/
 │   ├── domain/                Pure Kotlin rules: finance, travel, compliance, reminders (unit tested)
 │   ├── data/                  Room entities, DAO, database, seed data, backup codec, emergency packet
 │   ├── security/              Keystore encryption and document vault
-│   ├── reminders/             Notification scheduling
+│   ├── reminders/             Notification scheduling and reboot/time-zone re-registration
 │   └── ui/                    Compose screens and shared components
 ├── app/src/test/              Unit tests for domain/
 ├── build.cmd, build.ps1       Windows build script
@@ -102,5 +103,4 @@ No app can be literally fault-proof. This foundation is designed to grow toward 
 - Multi-currency conversion: other-currency transactions are kept but not counted, since no exchange rate is recorded.
 - Cloud sync between devices: backups are manual JSON files.
 - Vault files cannot move to a new phone: their key lives in this phone's Keystore.
-- Reminders are re-registered when the app opens; after a reboot they return the next time you open it.
 - No live visa, tax or price feeds. Every fact is one you enter with its source.

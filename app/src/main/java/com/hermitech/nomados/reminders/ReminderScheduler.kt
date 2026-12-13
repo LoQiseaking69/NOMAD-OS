@@ -9,21 +9,36 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import com.hermitech.nomados.MainActivity
+import com.hermitech.nomados.data.NomadDatabase
+import com.hermitech.nomados.data.ReminderPlanner
+import com.hermitech.nomados.domain.AlarmPlanner
 import com.hermitech.nomados.domain.Reminder
+import com.hermitech.nomados.domain.ReminderEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * Schedules one inexact alarm per upcoming reminder at 09:00 local time on its
- * due day. Alarms are re-registered every time the app opens or data changes.
+ * Schedules one inexact alarm per upcoming reminder at 09:00 local time on its due day.
+ * Alarms are re-registered when the app opens or data changes, and by [ReminderResyncReceiver]
+ * after a reboot, an app update or a time or time-zone change.
+ *
+ * Each reminder is notified once: delivered keys are remembered, so re-planning after an
+ * edit or a reboot does not post the same reminder again.
  */
 object ReminderScheduler {
     const val CHANNEL_ID = "nomad_reminders"
-    private const val MAX_SCHEDULED = 40
+    private const val TAG = "NomadReminders"
     private const val EXTRA_TITLE = "title"
-    private const val EXTRA_ID = "id"
+    private const val EXTRA_KEY = "key"
+    private const val PREFS = "nomad_reminders"
+    private const val PREF_DELIVERED = "delivered_keys"
+    private val lock = Any()
 
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -34,28 +49,45 @@ object ReminderScheduler {
         )
     }
 
-    fun scheduleAll(context: Context, reminders: List<Reminder>, today: LocalDate = LocalDate.now()) {
+    fun scheduleAll(context: Context, reminders: List<Reminder>, today: LocalDate = LocalDate.now()) = synchronized(lock) {
         val am = context.getSystemService(AlarmManager::class.java)
         // Clear previously scheduled slots.
-        for (i in 0 until MAX_SCHEDULED) {
-            pendingIntent(context, i, "", PendingIntent.FLAG_NO_CREATE)?.let { am.cancel(it); it.cancel() }
+        for (i in 0 until AlarmPlanner.MAX_ALARMS) {
+            pendingIntent(context, i, "", "", PendingIntent.FLAG_NO_CREATE)?.let { am.cancel(it); it.cancel() }
         }
-        val zone = ZoneId.systemDefault()
-        val now = System.currentTimeMillis()
-        reminders.filter { !it.due.isBefore(today) }.sortedBy { it.due }.take(MAX_SCHEDULED).forEachIndexed { i, r ->
-            var at = r.due.atTime(LocalTime.of(9, 0)).atZone(zone).toInstant().toEpochMilli()
-            if (at < now) at = now + 60_000
-            val pi = pendingIntent(context, i, r.title, PendingIntent.FLAG_UPDATE_CURRENT) ?: return@forEachIndexed
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val delivered = prefs.getStringSet(PREF_DELIVERED, null)?.toSet().orEmpty()
+        val plan = AlarmPlanner.plan(reminders, today, System.currentTimeMillis(), ZoneId.systemDefault(), delivered)
+        prefs.edit().putStringSet(PREF_DELIVERED, plan.delivered).apply()
+        plan.alarms.forEachIndexed { i, a ->
+            val pi = pendingIntent(context, i, a.title, a.key, PendingIntent.FLAG_UPDATE_CURRENT) ?: return@forEachIndexed
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, a.atMillis, pi)
         }
     }
 
-    private fun pendingIntent(context: Context, slot: Int, title: String, flags: Int): PendingIntent? {
-        val intent = Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_ID, slot)
+    /** Rebuilds every reminder from the database and re-registers the alarms. */
+    suspend fun rescheduleFromDatabase(context: Context, today: LocalDate = LocalDate.now()) {
+        val dao = NomadDatabase.get(context).nomadDao()
+        val facts = dao.allFacts()
+        val assessments = ReminderPlanner.assessments(dao.allLegs(), dao.allDestinations(), facts)
+        val all = ReminderPlanner.build(assessments, facts, dao.allDocuments(), dao.allReadiness(), dao.allReminders(), today)
+        scheduleAll(context, ReminderEngine.upcoming(all, today), today)
+    }
+
+    private fun pendingIntent(context: Context, slot: Int, title: String, key: String, flags: Int): PendingIntent? {
+        val intent = Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_KEY, key)
         return PendingIntent.getBroadcast(context, slot, intent, flags or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    private fun markDelivered(context: Context, key: String) = synchronized(lock) {
+        if (key.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val delivered = prefs.getStringSet(PREF_DELIVERED, null)?.toMutableSet() ?: mutableSetOf()
+        if (delivered.add(key)) prefs.edit().putStringSet(PREF_DELIVERED, delivered).apply()
+    }
+
     internal fun show(context: Context, intent: Intent) {
+        val key = intent.getStringExtra(EXTRA_KEY).orEmpty()
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -72,11 +104,47 @@ object ReminderScheduler {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        context.getSystemService(NotificationManager::class.java)
-            .notify(1000 + intent.getIntExtra(EXTRA_ID, 0), notification)
+        // One notification id per reminder, so two reminders never replace each other.
+        context.getSystemService(NotificationManager::class.java).notify(key.ifEmpty { title }.hashCode(), notification)
+        markDelivered(context, key)
+    }
+
+    internal fun resyncAsync(receiver: BroadcastReceiver, context: Context) {
+        val pending = receiver.goAsync()
+        val app = context.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                rescheduleFromDatabase(app)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not re-register reminders", e)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = ReminderScheduler.show(context, intent)
+}
+
+/**
+ * Alarms are cleared when the phone restarts and are set in local time, so they are
+ * re-registered after a reboot, an app update, a clock change or a time-zone change
+ * (crossing time zones is routine for this app's user).
+ */
+class ReminderResyncReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in ACTIONS) return
+        ReminderScheduler.resyncAsync(this, context)
+    }
+
+    companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED
+        )
+    }
 }

@@ -16,6 +16,8 @@ import com.hermitech.nomados.data.PlanningProfileEntity
 import com.hermitech.nomados.data.ReadinessItemEntity
 import com.hermitech.nomados.data.RecurringIncomeEntity
 import com.hermitech.nomados.data.ReminderEntity
+import com.hermitech.nomados.data.ReminderPlanner
+import com.hermitech.nomados.data.BackupValidator
 import com.hermitech.nomados.data.Seed
 import com.hermitech.nomados.data.SourcedFactEntity
 import com.hermitech.nomados.data.TransactionEntity
@@ -23,7 +25,6 @@ import com.hermitech.nomados.data.cost
 import com.hermitech.nomados.data.milestones
 import com.hermitech.nomados.data.toEpochMillis
 import com.hermitech.nomados.data.toLedger
-import com.hermitech.nomados.data.toLocalDate
 import com.hermitech.nomados.data.toStay
 import com.hermitech.nomados.data.toStayRule
 import com.hermitech.nomados.domain.BookingStatus
@@ -37,7 +38,6 @@ import com.hermitech.nomados.domain.MilestoneProgress
 import com.hermitech.nomados.domain.Money
 import com.hermitech.nomados.domain.Reminder
 import com.hermitech.nomados.domain.ReminderEngine
-import com.hermitech.nomados.domain.ReminderSource
 import com.hermitech.nomados.domain.ReserveCheck
 import com.hermitech.nomados.domain.Stay
 import com.hermitech.nomados.domain.StayAssessment
@@ -168,19 +168,7 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
         )
         val rules = db.facts.mapNotNull { it.toStayRule() }
         val assessments = ComplianceEngine.assess(stays, rules)
-
-        val reminders = buildList {
-            addAll(ReminderEngine.fromStays(assessments))
-            db.documents.forEach { d -> d.expiresEpochDay?.let { add(ReminderEngine.fromExpiry(d.title, LocalDate.ofEpochDay(it), ReminderSource.DOCUMENT)) } }
-            db.readiness.forEach { r -> r.expiresEpochDay?.let { add(ReminderEngine.fromExpiry(r.title, LocalDate.ofEpochDay(it), ReminderSource.READINESS)) } }
-            db.facts.forEach { f ->
-                f.expiresEpochDay?.let { add(ReminderEngine.fromExpiry("${f.country}: ${f.title}", LocalDate.ofEpochDay(it), ReminderSource.FACT)) }
-                if (ComplianceEngine.needsReverify(f.retrievedAtMillis.toLocalDate(), today)) {
-                    add(Reminder("Re-verify ${f.country}: ${f.title}", today, ReminderSource.FACT))
-                }
-            }
-            db.reminders.filter { !it.done }.forEach { add(Reminder(it.title, LocalDate.ofEpochDay(it.dueEpochDay), ReminderSource.USER)) }
-        }
+        val reminders = ReminderPlanner.build(assessments, db.facts, db.documents, db.readiness, db.reminders, today)
         val thisMonth = YearMonth.from(today).toString()
 
         return UiState(
@@ -442,15 +430,36 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
     fun importBackup(source: Uri) = viewModelScope.launch {
         try {
             val text = withContext(Dispatchers.IO) {
-                getApplication<Application>().contentResolver.openInputStream(source)?.use { it.readBytes().decodeToString() }
-                    ?: error("Could not open the file")
+                getApplication<Application>().contentResolver.openInputStream(source)?.use { input ->
+                    BackupCodec.readLimited(input, MAX_BACKUP_BYTES).decodeToString()
+                } ?: error("Could not open the file")
             }
-            val data = BackupCodec.decode(text)
-            repo.restore(data)
-            val missing = data.documents.count { !vault.exists(it.storedFileName) }
-            say(if (missing == 0) "Backup restored" else "Backup restored. $missing vault file(s) are not on this device.")
+            val decoded = try {
+                BackupCodec.decode(text)
+            } catch (e: IllegalArgumentException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalArgumentException("the file is damaged or not a NOMAD OS backup")
+            }
+            val check = BackupValidator.check(decoded)
+            if (!check.ok) {
+                say("Restore stopped, nothing was changed: " + check.problems.take(3).joinToString("; ") +
+                    if (check.problems.size > 3) " (and ${check.problems.size - 3} more)" else "")
+                return@launch
+            }
+            repo.restore(check.data)
+            val missing = check.data.documents.count { !vault.exists(it.storedFileName) }
+            val notes = buildList {
+                addAll(check.fixes)
+                if (missing > 0) add("$missing vault file(s) are not on this device")
+            }
+            say(if (notes.isEmpty()) "Backup restored" else "Backup restored. " + notes.joinToString(". ") + ".")
         } catch (e: Exception) {
             say("Restore failed: ${e.message}")
         }
+    }
+
+    private companion object {
+        const val MAX_BACKUP_BYTES = 20 * 1024 * 1024
     }
 }

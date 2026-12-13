@@ -1,5 +1,7 @@
 package com.hermitech.nomados.data
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -153,6 +155,19 @@ object BackupCodec {
                 ReminderEntity(id = j.getLong("id"), title = j.getString("title"), dueEpochDay = j.getLong("dueEpochDay"), done = j.optBoolean("done"))
             }
         )
+    }
+
+    /** Reads at most [maxBytes], failing instead of loading an oversized file into memory. */
+    fun readLimited(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            require(out.size() <= maxBytes) { "the file is larger than ${maxBytes / (1024 * 1024)} MB" }
+        }
+        return out.toByteArray()
     }
 
     private fun <T> arr(items: List<T>, fill: JSONObject.(T) -> Unit): JSONArray =
