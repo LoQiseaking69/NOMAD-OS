@@ -11,7 +11,8 @@ import org.json.JSONObject
  */
 object BackupCodec {
     const val FORMAT = "nomad-os-backup"
-    const val VERSION = 1
+    /** 2: adds fxRates. Version 1 files still restore (with no rates). */
+    const val VERSION = 2
 
     fun encode(d: BackupData, createdAtMillis: Long): String = JSONObject().apply {
         put("format", FORMAT)
@@ -69,6 +70,10 @@ object BackupCodec {
         })
         put("reminders", arr(d.reminders) { x ->
             put("id", x.id); put("title", x.title); put("dueEpochDay", x.dueEpochDay); put("done", x.done)
+        })
+        put("fxRates", arr(d.fxRates) { x ->
+            put("currency", x.currency); put("basePerUnitMicros", x.basePerUnitMicros); put("asOfEpochDay", x.asOfEpochDay)
+            put("sourceNote", x.sourceNote); put("provenance", x.provenance)
         })
     }.toString(2)
 
@@ -153,6 +158,13 @@ object BackupCodec {
             },
             reminders = list(o, "reminders") { j ->
                 ReminderEntity(id = j.getLong("id"), title = j.getString("title"), dueEpochDay = j.getLong("dueEpochDay"), done = j.optBoolean("done"))
+            },
+            fxRates = list(o, "fxRates") { j ->
+                FxRateEntity(
+                    currency = j.getString("currency"), basePerUnitMicros = j.getLong("basePerUnitMicros"),
+                    asOfEpochDay = j.getLong("asOfEpochDay"), sourceNote = j.optString("sourceNote"),
+                    provenance = j.optString("provenance", Provenance.USER_ENTERED)
+                )
             }
         )
     }

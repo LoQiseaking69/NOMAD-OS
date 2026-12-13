@@ -82,4 +82,13 @@ class BackupValidatorTest {
         assertEquals("UNVERIFIED", out.verification)
         assertEquals("UNKNOWN", out.workPermission)
     }
+
+    @Test fun checksExchangeRates() {
+        val bad = backup().copy(fxRates = listOf(FxRateEntity("GEL", 0, 1), FxRateEntity("gel", 5, 1), FxRateEntity("X", 5, 1)))
+        assertFalse(BackupValidator.check(bad).ok)
+        val baseRate = backup().copy(fxRates = listOf(FxRateEntity("USD", 1_000_000, 1), FxRateEntity("GEL", 364_200, 1)))
+        val check = BackupValidator.check(baseRate)
+        assertTrue(check.ok)
+        assertEquals(listOf("GEL"), check.data.fxRates.map { it.currency })
+    }
 }

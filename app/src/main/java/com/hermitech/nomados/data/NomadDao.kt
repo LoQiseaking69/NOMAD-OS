@@ -143,6 +143,19 @@ interface NomadDao {
     @Query("SELECT * FROM reminders")
     suspend fun allReminders(): List<ReminderEntity>
 
+    // Exchange rates
+    @Query("SELECT * FROM fx_rates ORDER BY currency")
+    fun observeFxRates(): Flow<List<FxRateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveFxRate(item: FxRateEntity)
+
+    @Delete
+    suspend fun deleteFxRate(item: FxRateEntity)
+
+    @Query("SELECT * FROM fx_rates")
+    suspend fun allFxRates(): List<FxRateEntity>
+
     // Restore helpers
     @Query("DELETE FROM transactions") suspend fun clearTransactions()
     @Query("DELETE FROM planning_profile") suspend fun clearProfile()
@@ -154,6 +167,7 @@ interface NomadDao {
     @Query("DELETE FROM documents") suspend fun clearDocuments()
     @Query("DELETE FROM readiness_items") suspend fun clearReadiness()
     @Query("DELETE FROM reminders") suspend fun clearReminders()
+    @Query("DELETE FROM fx_rates") suspend fun clearFxRates()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTransactions(items: List<TransactionEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRecurring(items: List<RecurringIncomeEntity>)
@@ -164,4 +178,5 @@ interface NomadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDocuments(items: List<DocumentEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReadiness(items: List<ReadinessItemEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReminders(items: List<ReminderEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertFxRates(items: List<FxRateEntity>)
 }

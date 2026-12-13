@@ -41,6 +41,13 @@ object BackupValidator {
         duplicateIds("documents", input.documents.map { it.id }, problems)
         duplicateIds("readiness items", input.readiness.map { it.id }, problems)
         duplicateIds("reminders", input.reminders.map { it.id }, problems)
+        input.fxRates.groupBy { it.currency.uppercase() }.filter { it.value.size > 1 }.keys.forEach {
+            problems += "Exchange rate for $it appears more than once"
+        }
+        input.fxRates.forEach { r ->
+            if (!CURRENCY.matches(r.currency)) problems += "Exchange rate has an invalid currency \"${r.currency}\""
+            if (r.basePerUnitMicros <= 0) problems += "Exchange rate for ${r.currency} is zero or less"
+        }
         input.budgets.groupBy { it.category.trim().lowercase() }.filter { it.value.size > 1 }.keys.forEach {
             problems += "Budget category \"$it\" appears more than once"
         }
@@ -131,11 +138,16 @@ object BackupValidator {
         }
         if (unconfirmedItems > 0) fixes += "Marked $unconfirmedItems readiness item(s) as planned: no confirmation reference"
 
+        // A rate for the base currency itself means nothing; drop it rather than confuse totals.
+        val base = input.profile?.baseCurrency ?: Seed.profile.baseCurrency
+        val fxRates = input.fxRates.filterNot { it.currency.equals(base, true) }
+        if (fxRates.size != input.fxRates.size) fixes += "Removed an exchange rate for the base currency $base"
+
         val recurring = input.recurring.map { it.copy(dayOfMonth = it.dayOfMonth.coerceIn(1, 31)) }
         if (recurring != input.recurring) fixes += "Moved recurring income days into the 1-31 range"
 
         return BackupCheck(
-            input.copy(destinations = destinations, legs = legs, facts = facts, readiness = readiness, recurring = recurring),
+            input.copy(destinations = destinations, legs = legs, facts = facts, readiness = readiness, recurring = recurring, fxRates = fxRates),
             problems,
             fixes
         )

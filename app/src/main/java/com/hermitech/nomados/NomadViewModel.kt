@@ -9,6 +9,8 @@ import com.hermitech.nomados.data.BudgetEntity
 import com.hermitech.nomados.data.DestinationEntity
 import com.hermitech.nomados.data.DocumentEntity
 import com.hermitech.nomados.data.EmergencyPacket
+import com.hermitech.nomados.data.FxRateEntity
+import com.hermitech.nomados.data.toFxTable
 import com.hermitech.nomados.data.ItineraryLegEntity
 import com.hermitech.nomados.data.NomadDatabase
 import com.hermitech.nomados.data.NomadRepository
@@ -33,6 +35,9 @@ import com.hermitech.nomados.domain.ComplianceEngine
 import com.hermitech.nomados.domain.Direction
 import com.hermitech.nomados.domain.FinanceEngine
 import com.hermitech.nomados.domain.FinanceSnapshot
+import com.hermitech.nomados.domain.Fx
+import com.hermitech.nomados.domain.FxTable
+import com.hermitech.nomados.domain.MonthFlow
 import com.hermitech.nomados.domain.ItineraryIssue
 import com.hermitech.nomados.domain.MilestoneProgress
 import com.hermitech.nomados.domain.Money
@@ -84,7 +89,11 @@ data class UiState(
     val taxDays: Map<String, Int> = emptyMap(),
     val upcoming: List<Reminder> = emptyList(),
     val overdue: List<Reminder> = emptyList(),
-    val pendingRecurringCount: Int = 0
+    val pendingRecurringCount: Int = 0,
+    val fxRates: List<FxRateEntity> = emptyList(),
+    val fx: FxTable = FxTable.EMPTY,
+    /** Last six months of actual income and spending, oldest first. */
+    val monthlyFlows: List<MonthFlow> = emptyList()
 )
 
 private data class Db(
@@ -97,7 +106,8 @@ private data class Db(
     val facts: List<SourcedFactEntity>,
     val documents: List<DocumentEntity>,
     val readiness: List<ReadinessItemEntity>,
-    val reminders: List<ReminderEntity>
+    val reminders: List<ReminderEntity>,
+    val fxRates: List<FxRateEntity>
 )
 
 class NomadViewModel(app: Application) : AndroidViewModel(app) {
@@ -118,12 +128,12 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
     ) { l, f, doc, rd, rm -> listOf(l, f, doc, rd, rm) }
 
     @Suppress("UNCHECKED_CAST")
-    val state: StateFlow<UiState> = combine(first, second) { a, b ->
+    val state: StateFlow<UiState> = combine(first, second, dao.observeFxRates()) { a, b, fx ->
         Db(
             a[0] as PlanningProfileEntity?, a[1] as List<TransactionEntity>, a[2] as List<RecurringIncomeEntity>,
             a[3] as List<BudgetEntity>, a[4] as List<DestinationEntity>, b[0] as List<ItineraryLegEntity>,
             b[1] as List<SourcedFactEntity>, b[2] as List<DocumentEntity>, b[3] as List<ReadinessItemEntity>,
-            b[4] as List<ReminderEntity>
+            b[4] as List<ReminderEntity>, fx
         )
     }.map { derive(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
 
@@ -140,22 +150,27 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
         val today = LocalDate.now()
         val profile = db.profile ?: Seed.profile
         val base = profile.baseCurrency
-        val ledger = db.transactions.map { it.toLedger() }
+        val fx = db.fxRates.toFxTable(base)
+        // Other-currency entries with a recorded rate are counted in the base currency.
+        val normalized = fx.normalize(db.transactions.map { it.toLedger() })
+        val ledger = normalized.entries
         val destById = db.destinations.associateBy { it.id }
-        val activeRecurring = db.recurring.filter { it.active && it.currency == base }
-        val recurringTotal = activeRecurring.sumOf { it.amountMinor }
+        val activeRecurring = db.recurring.filter { it.active && fx.canConvert(it.currency) }
+        val recurringTotal = activeRecurring.sumOf { fx.toBase(it.amountMinor, it.currency) ?: 0L }
+
+        fun monthlyCost(d: DestinationEntity): Long? = d.takeIf { it.cost().isSet }?.let { fx.toBase(it.cost().totalMonthlyMinor, it.costCurrency) }
 
         val legViews = db.legs.map { leg ->
             val dest = destById[leg.destinationId]
             val stay = leg.toStay(destById)
-            val cost = if (dest != null && stay != null && dest.cost().isSet && dest.costCurrency == base)
-                TravelEngine.prorate(dest.cost().totalMonthlyMinor, stay.nights) else null
+            val monthly = dest?.let { monthlyCost(it) }
+            val cost = if (stay != null && monthly != null) TravelEngine.prorate(monthly, stay.nights) else null
             LegView(leg, dest, stay, cost)
         }
         val stays = legViews.mapNotNull { it.stay }
         val future = legViews.filter { it.stay != null && !it.stay.depart.isBefore(today) }
         val currentOrNext = future.minByOrNull { it.leg.arriveEpochDay }?.destination
-        val planned = currentOrNext?.takeIf { it.cost().isSet && it.costCurrency == base }?.cost()?.totalMonthlyMinor
+        val planned = currentOrNext?.let { monthlyCost(it) }
 
         val finance = FinanceEngine.snapshot(
             startingCapitalMinor = profile.startingCapitalMinor,
@@ -165,7 +180,7 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
             baseCurrency = base,
             today = today,
             plannedMonthlyCostMinor = planned
-        )
+        ).copy(convertedForeignCount = normalized.convertedCount)
         val rules = db.facts.mapNotNull { it.toStayRule() }
         val assessments = ComplianceEngine.assess(stays, rules)
         val reminders = ReminderPlanner.build(assessments, db.facts, db.documents, db.readiness, db.reminders, today)
@@ -197,7 +212,10 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
             taxDays = TravelEngine.daysByCountry(stays, today.year),
             upcoming = ReminderEngine.upcoming(reminders, today),
             overdue = ReminderEngine.overdue(reminders, today),
-            pendingRecurringCount = activeRecurring.count { it.lastPostedMonth != thisMonth }
+            pendingRecurringCount = db.recurring.count { it.active && it.lastPostedMonth != thisMonth },
+            fxRates = db.fxRates,
+            fx = fx,
+            monthlyFlows = FinanceEngine.monthlyFlows(ledger, base, today)
         )
     }
 
@@ -205,7 +223,8 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Returns null on success or an error to show inline. */
     fun addTransaction(
-        amountText: String, direction: Direction, category: String, date: LocalDate, note: String, reserveOverride: Boolean
+        amountText: String, direction: Direction, category: String, date: LocalDate, note: String, reserveOverride: Boolean,
+        currencyText: String = ""
     ): String? {
         val amount = Money.parseToMinor(amountText) ?: return "Enter an amount like 25 or 25.50"
         if (amount == 0L) return "Amount must be more than zero"
@@ -213,17 +232,31 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
         if (date.isAfter(LocalDate.now())) return "Only record transactions that have happened. Use a budget for plans."
         val s = state.value
         val finance = s.finance ?: return "Still loading"
-        if (direction == Direction.EXPENSE && s.profile.reserveLocked) {
-            val check = FinanceEngine.reserveCheck(finance.spendableMinor, amount)
-            if (check is ReserveCheck.WouldBreach && !reserveOverride) {
-                return "This would take ${Money.format(check.shortfallMinor)} from the protected reserve. Tick emergency withdrawal to record it anyway."
+        val currency = currencyText.trim().uppercase().ifEmpty { s.profile.baseCurrency }
+        if (!Fx.isCurrencyCode(currency)) return "Currency must be a 3-letter code such as USD or GEL"
+        // The reserve check needs the amount in the base currency.
+        val baseAmount = s.fx.toBase(amount, currency)
+        var breach = false
+        if (direction == Direction.EXPENSE) {
+            if (baseAmount == null) {
+                if (s.profile.reserveLocked && !reserveOverride) {
+                    return "Record an exchange rate for $currency first (Finance > Exchange rates) so the reserve can be checked, or tick emergency withdrawal."
+                }
+            } else {
+                val check = FinanceEngine.reserveCheck(finance.spendableMinor, baseAmount)
+                if (check is ReserveCheck.WouldBreach) {
+                    if (s.profile.reserveLocked && !reserveOverride) {
+                        return "This would take ${Money.format(check.shortfallMinor, s.profile.baseCurrency)} from the protected reserve. Tick emergency withdrawal to record it anyway."
+                    }
+                    breach = true
+                }
             }
+            if (baseAmount == null && reserveOverride) breach = true
         }
-        val breach = direction == Direction.EXPENSE && FinanceEngine.reserveCheck(finance.spendableMinor, amount) is ReserveCheck.WouldBreach
         viewModelScope.launch {
             dao.insertTransaction(
                 TransactionEntity(
-                    amountMinor = amount, currency = s.profile.baseCurrency, direction = direction.name,
+                    amountMinor = amount, currency = currency, direction = direction.name,
                     category = category.trim(), occurredAtEpochMillis = date.toEpochMillis(),
                     note = note.trim().ifBlank { null }, reserveOverride = breach
                 )
@@ -231,6 +264,24 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
         }
         return null
     }
+
+    // ---- Exchange rates ---------------------------------------------------------
+
+    /** Records how many base-currency units one unit of [currencyText] is worth on [asOf]. */
+    fun saveFxRate(currencyText: String, rateText: String, asOf: LocalDate, source: String): String? {
+        val base = state.value.profile.baseCurrency
+        val currency = currencyText.trim().uppercase()
+        if (!Fx.isCurrencyCode(currency)) return "Currency must be a 3-letter code such as GEL"
+        if (currency == base) return "$base is your base currency"
+        val micros = Fx.parseRate(rateText) ?: return "Enter a rate above zero with up to 6 decimals, like 0.3642"
+        if (asOf.isAfter(LocalDate.now())) return "The rate date can't be in the future"
+        viewModelScope.launch {
+            dao.saveFxRate(FxRateEntity(currency, micros, asOf.toEpochDay(), source.trim()))
+        }
+        return null
+    }
+
+    fun deleteFxRate(r: FxRateEntity) = viewModelScope.launch { dao.deleteFxRate(r) }
 
     fun deleteTransaction(t: TransactionEntity) = viewModelScope.launch { dao.deleteTransaction(t) }
 

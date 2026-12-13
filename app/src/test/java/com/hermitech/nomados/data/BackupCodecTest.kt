@@ -19,7 +19,8 @@ class BackupCodecTest {
         documents = listOf(DocumentEntity(id = 1, title = "Passport", kind = "ID", storedFileName = "abc.enc", mimeType = "image/jpeg",
             sizeBytes = 10, addedAtMillis = 1, expiresEpochDay = null)),
         readiness = listOf(ReadinessItemEntity(id = 1, kind = "CONTACT", title = "Mum", phone = "+1 555")),
-        reminders = listOf(ReminderEntity(id = 1, title = "Renew", dueEpochDay = 20_100, done = true))
+        reminders = listOf(ReminderEntity(id = 1, title = "Renew", dueEpochDay = 20_100, done = true)),
+        fxRates = listOf(FxRateEntity("GEL", 364_200, 20_090, "Bank statement"))
     )
 
     @Test fun roundTripsEveryTable() {
@@ -31,6 +32,12 @@ class BackupCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             BackupCodec.decode("""{"format":"${BackupCodec.FORMAT}","version":${BackupCodec.VERSION + 1}}""")
         }
+    }
+
+    @Test fun versionOneFilesStillRestoreWithoutRates() {
+        val v1 = BackupCodec.encode(sample, 42).replace("\"version\": 2", "\"version\": 1")
+            .replace(Regex("\"fxRates\": \\[[^\\]]*\\]"), "\"fxRates\": []")
+        assertEquals(sample.copy(fxRates = emptyList()), BackupCodec.decode(v1))
     }
 
     @Test fun readLimitedStopsOversizedInput() {

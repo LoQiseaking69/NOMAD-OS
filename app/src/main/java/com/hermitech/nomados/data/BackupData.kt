@@ -11,5 +11,6 @@ data class BackupData(
     val facts: List<SourcedFactEntity>,
     val documents: List<DocumentEntity>,
     val readiness: List<ReadinessItemEntity>,
-    val reminders: List<ReminderEntity>
+    val reminders: List<ReminderEntity>,
+    val fxRates: List<FxRateEntity> = emptyList()
 )

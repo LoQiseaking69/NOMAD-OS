@@ -26,7 +26,8 @@ class NomadRepository(private val db: NomadDatabase) {
         facts = dao.allFacts(),
         documents = dao.allDocuments(),
         readiness = dao.allReadiness(),
-        reminders = dao.allReminders()
+        reminders = dao.allReminders(),
+        fxRates = dao.allFxRates()
     )
 
     /** Replaces every table with the backup contents in one transaction. */
@@ -34,7 +35,7 @@ class NomadRepository(private val db: NomadDatabase) {
         db.withTransaction {
             dao.clearTransactions(); dao.clearProfile(); dao.clearRecurring(); dao.clearBudgets()
             dao.clearDestinations(); dao.clearLegs(); dao.clearFacts(); dao.clearDocuments()
-            dao.clearReadiness(); dao.clearReminders()
+            dao.clearReadiness(); dao.clearReminders(); dao.clearFxRates()
             data.profile?.let { dao.saveProfile(it) }
             dao.insertTransactions(data.transactions)
             dao.insertRecurring(data.recurring)
@@ -45,6 +46,7 @@ class NomadRepository(private val db: NomadDatabase) {
             dao.insertDocuments(data.documents)
             dao.insertReadiness(data.readiness)
             dao.insertReminders(data.reminders)
+            dao.insertFxRates(data.fxRates)
         }
     }
 }

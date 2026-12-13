@@ -137,6 +137,19 @@ data class ReadinessItemEntity(
     val notes: String = ""
 )
 
+/**
+ * An exchange rate the user recorded (data rule 7: user-entered). [basePerUnitMicros] is how
+ * many base-currency units one unit of [currency] is worth, times 1,000,000.
+ */
+@Entity(tableName = "fx_rates")
+data class FxRateEntity(
+    @PrimaryKey val currency: String,
+    val basePerUnitMicros: Long,
+    val asOfEpochDay: Long,
+    val sourceNote: String = "",
+    val provenance: String = Provenance.USER_ENTERED
+)
+
 @Entity(tableName = "reminders")
 data class ReminderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
