@@ -37,3 +37,4 @@ Thumbs.db
 # Build script output and portable tools
 dist/
 .tools/
+build-logs/

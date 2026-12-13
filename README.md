@@ -20,8 +20,8 @@
 
 An offline-first first build of every milestone below. All data stays on the device.
 
-- **Command center:** spendable balance, protected reserve status, runway forecast, deadlines, income milestones, current or next stay.
-- **Finance:** ledger of actual transactions, recurring income (recorded only when you confirm it arrived), monthly budgets by category, reserve lock that blocks expenses dipping into the reserve unless marked as an emergency withdrawal, runway from recent spending or from your destination estimate.
+- **Command center:** spendable balance, protected reserve status, runway forecast, six-month income and spending chart, deadlines, income milestones, current or next stay. Tabs show how many items need attention (overdue deadlines, budgets over limit, itinerary issues, overstays).
+- **Finance:** ledger of actual transactions in any currency (with search), exchange rates you record (rate, date and source; flagged after 30 days) so other currencies count toward balance, budgets, runway and destination costs, recurring income (recorded only when you confirm it arrived), monthly budgets by category, reserve lock that blocks expenses dipping into the reserve unless marked as an emergency withdrawal, runway from recent spending or from your destination estimate.
 - **Travel:** destination catalog (Zhengzhou cannot be removed, Thailand is rejected everywhere), your own monthly cost estimates per destination, itinerary with overlap checks and prorated cost, bookings marked confirmed only with a confirmation reference.
 - **Comply:** immigration and tax rules, each with source URL, jurisdiction, retrieval date, effective and expiry dates and verification status; stay-limit checks (per entry or rolling window) against your itinerary; work permission shown as not established unless a source says otherwise; re-verify flag after 90 days; tax-residency day counts per country.
 - **Safety:** document vault encrypted with AES-256-GCM using a key in the Android Keystore; insurance, health, connectivity and emergency-contact records; shareable emergency packet; JSON backup and restore.
@@ -59,8 +59,11 @@ The build scripts set up everything a debug build needs (JDK 17+, Android SDK co
 
 Windows: double-click `build.cmd`, or run it from a terminal:
 ```bat
-build.cmd -AcceptLicenses
+build.cmd -CheckOnly          :: see what is installed and what would be downloaded
+build.cmd -AcceptLicenses     :: first build on a computer (accepts the Android SDK licenses)
+build.cmd                     :: later builds
 ```
+The script checks free disk space (about 6 GB) and the folder path first, retries downloads, writes the full Gradle output to `build-logs\`, shows the likely cause if the build fails, and prints the APK path and SHA-256 at the end. The Windows script has not yet been run on a Windows machine; if it stops, the first lines of the error say why.
 
 macOS / Linux:
 ```bash
@@ -68,7 +71,8 @@ macOS / Linux:
 ```
 
 Options (Windows / macOS-Linux):
-- `-AcceptLicenses` / `--accept-licenses`: accept the SDK licenses without the prompt
+- `-AcceptLicenses` / `--accept-licenses`: accept the SDK licenses (the build stops and explains how otherwise)
+- `-CheckOnly` / `--check`: only report what is installed; nothing is downloaded or built
 - `-Install` / `--install`: install on a USB-connected phone with adb
 - `-Release` / `--release`: build the release APK
 - `-SkipTests` / `--skip-tests`: skip unit tests
@@ -100,7 +104,7 @@ No app can be literally fault-proof. This foundation is designed to grow toward 
 6. [x] Automated tests, backup/restore, accessibility, and release build.
 
 ### Not in this first build
-- Multi-currency conversion: other-currency transactions are kept but not counted, since no exchange rate is recorded.
+- Live exchange rates: the app never fetches rates. A transaction in a currency with no recorded rate is kept but not counted.
 - Cloud sync between devices: backups are manual JSON files.
 - Vault files cannot move to a new phone: their key lives in this phone's Keystore.
 - No live visa, tax or price feeds. Every fact is one you enter with its source.

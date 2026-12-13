@@ -8,8 +8,9 @@
 #   4. Writes local.properties, runs the unit tests, then builds the APK.
 #   5. Copies the APK to dist/ (and installs it with adb if asked).
 #
-# Usage: ./build.sh [--accept-licenses] [--clean] [--install] [--release] [--skip-tests]
-#   --accept-licenses  accept the Android SDK licenses without prompting
+# Usage: ./build.sh [--accept-licenses] [--check] [--clean] [--install] [--release] [--skip-tests]
+#   --accept-licenses  accept the Android SDK licenses (needed once per computer)
+#   --check            only report what is installed and what a build would download
 #   --clean            run gradle clean first
 #   --install          install the APK on a connected device with adb
 #   --release          build the release APK (signed if keystore.properties exists)
@@ -28,6 +29,8 @@ CMDLINE_TOOLS_BUILD="13114758"
 JDK_MAJOR=17
 
 ACCEPT_LICENSES=0
+CHECK=0
+NEED_GB=6
 CLEAN=0
 INSTALL=0
 RELEASE=0
@@ -35,11 +38,12 @@ SKIP_TESTS=0
 for arg in "$@"; do
   case "$arg" in
     --accept-licenses) ACCEPT_LICENSES=1 ;;
+    --check) CHECK=1 ;;
     --clean) CLEAN=1 ;;
     --install) INSTALL=1 ;;
     --release) RELEASE=1 ;;
     --skip-tests) SKIP_TESTS=1 ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -61,6 +65,13 @@ case "$(uname -m)" in
   arm64|aarch64) ARCH=aarch64 ;;
   *) fail "Unsupported CPU $(uname -m)." ;;
 esac
+
+# ---- 0. Preflight --------------------------------------------------------------
+free_gb="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print int($4/1048576)}')"
+if [[ -n "$free_gb" ]]; then
+  (( free_gb >= NEED_GB )) || fail "Only $free_gb GB free here. This build needs about $NEED_GB GB (Android SDK, Gradle caches and output)."
+  log "$free_gb GB free"
+fi
 
 # ---- 1. JDK -----------------------------------------------------------------
 java_major() {
@@ -88,6 +99,9 @@ find_jdk() {
 
 if JDK_HOME="$(find_jdk)"; then
   log "Using JDK at $JDK_HOME"
+elif (( CHECK )); then
+  log "No JDK $JDK_MAJOR+ found; a build would download a portable Temurin $JDK_MAJOR into .tools/jdk"
+  JDK_HOME=""
 else
   log "No JDK $JDK_MAJOR+ found. Downloading portable Temurin $JDK_MAJOR into .tools/jdk"
   mkdir -p "$ROOT/.tools"
@@ -103,8 +117,10 @@ else
   rm -rf "$tmp"
   JDK_HOME="$ROOT/.tools/jdk"
 fi
-export JAVA_HOME="$JDK_HOME"
-export PATH="$JAVA_HOME/bin:$PATH"
+if [[ -n "$JDK_HOME" ]]; then
+  export JAVA_HOME="$JDK_HOME"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
 
 # ---- 2. Android SDK ----------------------------------------------------------
 sdk_from_local_props() {
@@ -121,7 +137,9 @@ export ANDROID_HOME="$SDK"
 log "Using Android SDK at $SDK"
 
 SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-if [[ ! -x "$SDKMANAGER" ]]; then
+if [[ ! -x "$SDKMANAGER" ]] && (( CHECK )); then
+  log "Android command-line tools not installed; a build would download them from Google"
+elif [[ ! -x "$SDKMANAGER" ]]; then
   log "Android command-line tools not found. Downloading them from Google"
   tmp="$(mktemp -d)"
   curl -fL --retry 3 -o "$tmp/clt.zip" \
@@ -134,24 +152,50 @@ if [[ ! -x "$SDKMANAGER" ]]; then
 fi
 
 # ---- 3. SDK packages ---------------------------------------------------------
-if [[ "$ACCEPT_LICENSES" == 1 ]]; then
-  log "Accepting Android SDK licenses (--accept-licenses)"
-  yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
-elif [[ ! -f "$SDK/licenses/android-sdk-license" ]]; then
-  log "Review and accept the Android SDK licenses (or re-run with --accept-licenses)"
-  "$SDKMANAGER" --sdk_root="$SDK" --licenses
-fi
-
 missing=()
 [[ -d "$SDK/platform-tools" ]]              || missing+=("platform-tools")
 [[ -d "$SDK/platforms/$PLATFORM" ]]         || missing+=("platforms;$PLATFORM")
 [[ -d "$SDK/build-tools/$BUILD_TOOLS" ]]    || missing+=("build-tools;$BUILD_TOOLS")
+if (( CHECK )); then
+  [[ -f "$SDK/licenses/android-sdk-license" ]] && log "SDK licenses accepted" || log "SDK licenses not accepted yet (use --accept-licenses)"
+  (( ${#missing[@]} )) && log "SDK packages a build would install: ${missing[*]}" || log "SDK packages installed"
+  log "Check finished. Nothing was downloaded or built."
+  exit 0
+fi
+if [[ "$ACCEPT_LICENSES" == 1 ]]; then
+  log "Accepting Android SDK licenses (--accept-licenses)"
+  yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+elif [[ ! -f "$SDK/licenses/android-sdk-license" ]]; then
+  fail "The Android SDK licenses haven't been accepted on this computer yet.
+       Read and accept them with:  \"$SDKMANAGER\" --sdk_root=\"$SDK\" --licenses
+       or run this script again with --accept-licenses to accept them all."
+fi
+
 if (( ${#missing[@]} )); then
   log "Installing SDK packages: ${missing[*]}"
   "$SDKMANAGER" --sdk_root="$SDK" "${missing[@]}"
 else
   log "SDK packages already installed"
 fi
+
+# Runs gradlew with all output also written to build-logs/, and points at the likely cause on failure.
+run_gradle() {
+  mkdir -p build-logs
+  local logf="build-logs/build-$(date +%Y%m%d-%H%M%S).log"
+  log "Running ./gradlew $*"
+  log "Full log: $ROOT/$logf"
+  set +e
+  ./gradlew "$@" 2>&1 | tee "$logf"
+  local rc=${PIPESTATUS[0]}
+  set -e
+  if (( rc != 0 )); then
+    printf '\n\033[1;31m---- Most likely cause (from the log) ----\033[0m\n' >&2
+    grep -E -A2 "What went wrong|error:|^e: |Could not resolve|CMake Error|SDK location not found" "$logf" | grep -v -- "^--$" | head -20 >&2 || true
+    fail "The Gradle build failed (exit code $rc). The full log is $ROOT/$logf"
+  fi
+}
+
+sha_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
 # ---- 4. Build ----------------------------------------------------------------
 printf 'sdk.dir=%s\n' "$SDK" > local.properties
@@ -168,8 +212,7 @@ else
   tasks+=(assembleDebug)
   VARIANT=debug
 fi
-log "Running ./gradlew ${tasks[*]}"
-./gradlew "${tasks[@]}" --console=plain
+run_gradle "${tasks[@]}" --console=plain
 
 # ---- 5. Output ---------------------------------------------------------------
 OUTDIR="app/build/outputs/apk/$VARIANT"
@@ -181,7 +224,10 @@ SUFFIX="$VARIANT"
 mkdir -p dist
 OUT="dist/NOMAD-OS-${VERSION:-dev}-$SUFFIX.apk"
 cp "$APK" "$OUT"
+HASH="$(sha_of "$OUT")"
+printf '%s  %s\n' "$HASH" "$(basename "$OUT")" > "$OUT.sha256"
 log "APK ready: $ROOT/$OUT ($(du -h "$OUT" | cut -f1))"
+log "SHA-256 $HASH"
 [[ "$SUFFIX" == *unsigned* ]] && log "Release APK is unsigned: add keystore.properties to sign it (see README)."
 
 if (( INSTALL )); then
