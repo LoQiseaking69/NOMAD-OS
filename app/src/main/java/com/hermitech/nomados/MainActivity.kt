@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -93,11 +95,28 @@ private fun NomadApp(vm: NomadViewModel = viewModel()) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar(containerColor = PanelBg) {
+                // Counts of things that need attention, so problems show without opening each tab.
+                val badges = listOf(
+                    state.overdue.size,
+                    state.budgetStatuses.count { it.overBudget },
+                    state.itineraryIssues.size,
+                    state.assessments.count { it.overstay },
+                    0
+                )
                 TABS.forEachIndexed { i, t ->
+                    val count = badges[i]
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Icon(t.icon, contentDescription = null) },
+                        icon = {
+                            if (count > 0) {
+                                BadgedBox(badge = { Badge { Text(if (count > 9) "9+" else count.toString()) } }) {
+                                    Icon(t.icon, contentDescription = "${t.label}: $count need attention")
+                                }
+                            } else {
+                                Icon(t.icon, contentDescription = null)
+                            }
+                        },
                         label = { Text(t.label) }
                     )
                 }

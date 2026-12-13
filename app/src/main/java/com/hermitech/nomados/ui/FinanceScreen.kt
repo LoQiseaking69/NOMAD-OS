@@ -41,7 +41,13 @@ fun FinanceScreen(s: UiState, vm: NomadViewModel) {
     var newRecurring by remember { mutableStateOf(false) }
     var addBudget by remember { mutableStateOf(false) }
     var editProfile by remember { mutableStateOf(false) }
+    var addRate by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     val f = s.finance
+    val shown = if (query.isBlank()) s.transactions else s.transactions.filter { t ->
+        t.category.contains(query.trim(), ignoreCase = true) || t.note.orEmpty().contains(query.trim(), ignoreCase = true) ||
+            t.currency.equals(query.trim(), ignoreCase = true)
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle("FINANCE", "Ledger and runway", "Actual transactions only. Plans live in budgets and destination estimates.") }
@@ -94,15 +100,48 @@ fun FinanceScreen(s: UiState, vm: NomadViewModel) {
             }
         }
 
+        item { SectionHeader("Exchange rates") { AddButton("exchange rate") { addRate = true } } }
+        if (s.fxRates.isEmpty()) item {
+            EmptyNote("No rates recorded. Transactions in other currencies are counted once you record a rate for their currency.")
+        }
+        items(s.fxRates, key = { "fx${it.currency}" }) { r ->
+            val rate = s.fx.rate(r.currency)
+            val stale = rate != null && com.hermitech.nomados.domain.Fx.isStale(rate, s.today)
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("1 ${r.currency} = ${com.hermitech.nomados.domain.Fx.formatRate(r.basePerUnitMicros)} $cur", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Recorded for ${LocalDate.ofEpochDay(r.asOfEpochDay)}" + (if (r.sourceNote.isNotBlank()) " • ${r.sourceNote}" else "") + " • entered by you",
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                    if (stale) Pill("CHECK RATE", Warn)
+                    DeleteButton("${r.currency} rate") { vm.deleteFxRate(r) }
+                }
+            }
+        }
+
         item { SectionHeader("Transactions") }
+        if (s.transactions.isNotEmpty()) item {
+            Field("Search category, note or currency", query, { query = it })
+        }
         if (s.transactions.isEmpty()) item { EmptyNote("No transactions recorded yet.") }
-        items(s.transactions, key = { "t${it.id}" }) { t ->
+        else if (shown.isEmpty()) item { EmptyNote("No transactions match \"$query\".") }
+        items(shown, key = { "t${it.id}" }) { t ->
             val income = t.direction == Direction.INCOME.name
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(t.category, fontWeight = FontWeight.SemiBold)
                         Text(t.occurredAtEpochMillis.toLocalDate().toString() + (t.note?.let { " • $it" } ?: ""), color = Muted, fontSize = 12.sp)
+                        if (t.currency != cur) {
+                            val converted = s.fx.toBase(t.amountMinor, t.currency)
+                            Text(
+                                converted?.let { "≈ ${Money.format(it, cur)} at your recorded rate" } ?: "Not counted: no $cur rate for ${t.currency}",
+                                color = if (converted == null) Warn else Muted, fontSize = 11.sp
+                            )
+                        }
                         if (t.reserveOverride) Pill("EMERGENCY WITHDRAWAL", Warn)
                     }
                     Text((if (income) "+" else "-") + Money.format(t.amountMinor, t.currency), color = if (income) Good else androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold)
@@ -116,12 +155,28 @@ fun FinanceScreen(s: UiState, vm: NomadViewModel) {
             Panel {
                 Text("Starting capital: ${Money.format(s.profile.startingCapitalMinor, cur)}")
                 Text("Protected reserve: ${Money.format(s.profile.protectedReserveMinor, cur)} • ${if (s.profile.reserveLocked) "locked" else "unlocked"}")
-                Text("Base currency: $cur. Transactions in other currencies are kept but not counted.", color = Muted, fontSize = 12.sp)
+                Text("Base currency: $cur. Other currencies are counted at the exchange rates you record above.", color = Muted, fontSize = 12.sp)
             }
         }
     }
 
-    if (addTx) TransactionDialog(vm) { addTx = false }
+    if (addTx) TransactionDialog(vm, cur) { addTx = false }
+    if (addRate) {
+        var currency by remember { mutableStateOf("") }
+        var rate by remember { mutableStateOf("") }
+        var asOf by remember { mutableStateOf(LocalDate.now().toString()) }
+        var source by remember { mutableStateOf("") }
+        FormDialog("Exchange rate", { addRate = false }, onSave@{
+            val d = parseDate(asOf) ?: return@onSave "Date must look like 2026-12-07"
+            vm.saveFxRate(currency, rate, d, source)
+        }) {
+            Field("Currency code", currency, { currency = it.uppercase().take(3) }, hint = "GEL")
+            Field("$cur per 1 unit", rate, { rate = it }, number = true, hint = "0.3642")
+            Field("Rate date (YYYY-MM-DD)", asOf, { asOf = it })
+            Field("Where you got it (optional)", source, { source = it }, hint = "Bank statement")
+            Text("Saving replaces any earlier rate for the same currency. The app never fetches rates.", color = Muted, fontSize = 12.sp)
+        }
+    }
     if (newRecurring) RecurringDialog(null, vm) { newRecurring = false }
     editRecurring?.let { r -> RecurringDialog(r, vm) { editRecurring = null } }
     if (addBudget) {
@@ -155,8 +210,9 @@ fun AddButton(what: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TransactionDialog(vm: NomadViewModel, onDismiss: () -> Unit) {
+private fun TransactionDialog(vm: NomadViewModel, baseCurrency: String, onDismiss: () -> Unit) {
     var direction by remember { mutableStateOf(Direction.EXPENSE) }
+    var currency by remember { mutableStateOf(baseCurrency) }
     var amount by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
@@ -164,10 +220,11 @@ private fun TransactionDialog(vm: NomadViewModel, onDismiss: () -> Unit) {
     var emergency by remember { mutableStateOf(false) }
     FormDialog("Record a transaction", onDismiss, onSave@{
         val d = parseDate(date) ?: return@onSave "Date must look like 2026-12-07"
-        vm.addTransaction(amount, direction, category, d, note, emergency)
+        vm.addTransaction(amount, direction, category, d, note, emergency, currency)
     }) {
         RadioGroup(listOf(Direction.EXPENSE, Direction.INCOME), direction, { if (it == Direction.EXPENSE) "Expense" else "Income" }) { direction = it }
         Field("Amount", amount, { amount = it }, number = true)
+        Field("Currency", currency, { currency = it.uppercase().take(3) }, hint = baseCurrency)
         Field("Category", category, { category = it }, hint = "Food")
         Field("Date (YYYY-MM-DD)", date, { date = it })
         Field("Note (optional)", note, { note = it })

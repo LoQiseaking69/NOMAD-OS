@@ -1,5 +1,7 @@
 package com.hermitech.nomados.data
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,7 +11,8 @@ import org.json.JSONObject
  */
 object BackupCodec {
     const val FORMAT = "nomad-os-backup"
-    const val VERSION = 1
+    /** 2: adds fxRates. Version 1 files still restore (with no rates). */
+    const val VERSION = 2
 
     fun encode(d: BackupData, createdAtMillis: Long): String = JSONObject().apply {
         put("format", FORMAT)
@@ -68,12 +71,17 @@ object BackupCodec {
         put("reminders", arr(d.reminders) { x ->
             put("id", x.id); put("title", x.title); put("dueEpochDay", x.dueEpochDay); put("done", x.done)
         })
+        put("fxRates", arr(d.fxRates) { x ->
+            put("currency", x.currency); put("basePerUnitMicros", x.basePerUnitMicros); put("asOfEpochDay", x.asOfEpochDay)
+            put("sourceNote", x.sourceNote); put("provenance", x.provenance)
+        })
     }.toString(2)
 
     fun decode(text: String): BackupData {
         val o = JSONObject(text)
         require(o.optString("format") == FORMAT) { "Not a NOMAD OS backup file" }
-        require(o.optInt("version") <= VERSION) { "Backup was made by a newer app version" }
+        val version = o.optInt("version")
+        require(version <= VERSION) { "Backup was made by a newer app version" }
         return BackupData(
             profile = o.optJSONObject("profile")?.let { p ->
                 PlanningProfileEntity(
@@ -151,16 +159,49 @@ object BackupCodec {
             },
             reminders = list(o, "reminders") { j ->
                 ReminderEntity(id = j.getLong("id"), title = j.getString("title"), dueEpochDay = j.getLong("dueEpochDay"), done = j.optBoolean("done"))
+            },
+            // Exchange rates arrived in version 2: only older files may leave them out.
+            fxRates = list(o, "fxRates", optional = version < 2) { j ->
+                FxRateEntity(
+                    currency = j.getString("currency"), basePerUnitMicros = j.getLong("basePerUnitMicros"),
+                    asOfEpochDay = j.getLong("asOfEpochDay"), sourceNote = j.optString("sourceNote"),
+                    provenance = j.optString("provenance", Provenance.USER_ENTERED)
+                )
             }
         )
+    }
+
+    /** Reads at most [maxBytes], failing instead of loading an oversized file into memory. */
+    fun readLimited(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            require(out.size() <= maxBytes) { "the file is larger than ${maxBytes / (1024 * 1024)} MB" }
+        }
+        return out.toByteArray()
     }
 
     private fun <T> arr(items: List<T>, fill: JSONObject.(T) -> Unit): JSONArray =
         JSONArray().apply { items.forEach { put(JSONObject().apply { fill(it) }) } }
 
-    private fun <T> list(o: JSONObject, key: String, map: (JSONObject) -> T): List<T> {
-        val a = o.optJSONArray(key) ?: return emptyList()
-        return (0 until a.length()).map { map(a.getJSONObject(it)) }
+    /**
+     * Reads one table. A missing or wrong-typed table is an error, never an empty list: restoring
+     * replaces every table, so treating damage as "empty" would silently delete data.
+     * [optional] tables (added in later versions) may be absent.
+     */
+    private fun <T> list(o: JSONObject, key: String, optional: Boolean = false, map: (JSONObject) -> T): List<T> {
+        if (!o.has(key)) {
+            require(optional) { "The backup has no \"$key\" list" }
+            return emptyList()
+        }
+        val a = o.optJSONArray(key) ?: throw IllegalArgumentException("\"$key\" in the backup is not a list")
+        return (0 until a.length()).map { i ->
+            val item = a.optJSONObject(i) ?: throw IllegalArgumentException("Entry ${i + 1} of \"$key\" is not an object")
+            map(item)
+        }
     }
 
     private fun JSONObject.str(key: String): String? = if (isNull(key) || !has(key)) null else getString(key)

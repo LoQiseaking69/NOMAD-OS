@@ -28,22 +28,31 @@ class DocumentVault(private val context: Context) {
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read the file")
         require(bytes.size <= MAX_BYTES) { "File is larger than 25 MB" }
         val stored = UUID.randomUUID().toString() + ".enc"
-        File(dir, stored).writeBytes(VaultCrypto.encrypt(bytes))
+        file(stored).writeBytes(VaultCrypto.encrypt(bytes))
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         return Imported(stored, name, mime, bytes.size.toLong())
     }
 
     /** Writes a decrypted copy to a location the user picked. */
     fun exportTo(storedFileName: String, target: Uri) {
-        val plain = VaultCrypto.decrypt(File(dir, storedFileName).readBytes())
+        val plain = VaultCrypto.decrypt(file(storedFileName).readBytes())
         context.contentResolver.openOutputStream(target)?.use { it.write(plain) } ?: error("Could not write the file")
     }
 
     fun delete(storedFileName: String) {
-        File(dir, storedFileName).delete()
+        if (VaultPaths.isSafeStoredName(storedFileName)) file(storedFileName).delete()
     }
 
-    fun exists(storedFileName: String): Boolean = File(dir, storedFileName).exists()
+    fun exists(storedFileName: String): Boolean = VaultPaths.isSafeStoredName(storedFileName) && file(storedFileName).exists()
+
+    /** Resolves a vault file, refusing any name that could point outside the vault folder. */
+    private fun file(storedFileName: String): File {
+        require(VaultPaths.isSafeStoredName(storedFileName)) { "Invalid vault file name" }
+        val base = dir.canonicalFile
+        val f = File(base, storedFileName).canonicalFile
+        require(f.parentFile == base) { "Invalid vault file name" }
+        return f
+    }
 
     companion object {
         const val MAX_BYTES = 25L * 1024 * 1024

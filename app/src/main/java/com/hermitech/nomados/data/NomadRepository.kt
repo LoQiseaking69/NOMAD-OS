@@ -26,7 +26,8 @@ class NomadRepository(private val db: NomadDatabase) {
         facts = dao.allFacts(),
         documents = dao.allDocuments(),
         readiness = dao.allReadiness(),
-        reminders = dao.allReminders()
+        reminders = dao.allReminders(),
+        fxRates = dao.allFxRates()
     )
 
     /** Replaces every table with the backup contents in one transaction. */
@@ -34,7 +35,7 @@ class NomadRepository(private val db: NomadDatabase) {
         db.withTransaction {
             dao.clearTransactions(); dao.clearProfile(); dao.clearRecurring(); dao.clearBudgets()
             dao.clearDestinations(); dao.clearLegs(); dao.clearFacts(); dao.clearDocuments()
-            dao.clearReadiness(); dao.clearReminders()
+            dao.clearReadiness(); dao.clearReminders(); dao.clearFxRates()
             data.profile?.let { dao.saveProfile(it) }
             dao.insertTransactions(data.transactions)
             dao.insertRecurring(data.recurring)
@@ -45,19 +46,7 @@ class NomadRepository(private val db: NomadDatabase) {
             dao.insertDocuments(data.documents)
             dao.insertReadiness(data.readiness)
             dao.insertReminders(data.reminders)
+            dao.insertFxRates(data.fxRates)
         }
     }
 }
-
-data class BackupData(
-    val profile: PlanningProfileEntity?,
-    val transactions: List<TransactionEntity>,
-    val recurring: List<RecurringIncomeEntity>,
-    val budgets: List<BudgetEntity>,
-    val destinations: List<DestinationEntity>,
-    val legs: List<ItineraryLegEntity>,
-    val facts: List<SourcedFactEntity>,
-    val documents: List<DocumentEntity>,
-    val readiness: List<ReadinessItemEntity>,
-    val reminders: List<ReminderEntity>
-)

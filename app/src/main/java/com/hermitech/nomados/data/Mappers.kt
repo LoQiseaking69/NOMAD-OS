@@ -2,6 +2,8 @@ package com.hermitech.nomados.data
 
 import com.hermitech.nomados.domain.CostEstimate
 import com.hermitech.nomados.domain.Direction
+import com.hermitech.nomados.domain.FxRate
+import com.hermitech.nomados.domain.FxTable
 import com.hermitech.nomados.domain.LedgerEntry
 import com.hermitech.nomados.domain.Stay
 import com.hermitech.nomados.domain.StayRule
@@ -33,6 +35,10 @@ fun SourcedFactEntity.toStayRule(): StayRule? {
     if (category != "IMMIGRATION" || max <= 0) return null
     return StayRule(country, max, windowDays ?: 0)
 }
+
+fun FxRateEntity.toFx(): FxRate = FxRate(currency, basePerUnitMicros, LocalDate.ofEpochDay(asOfEpochDay), sourceNote)
+
+fun List<FxRateEntity>.toFxTable(baseCurrency: String): FxTable = FxTable(baseCurrency, map { it.toFx() })
 
 fun PlanningProfileEntity.milestones(): List<Long> =
     milestonesCsv.split(',').mapNotNull { it.trim().toLongOrNull() }

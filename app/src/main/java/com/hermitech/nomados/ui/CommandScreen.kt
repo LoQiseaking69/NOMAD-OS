@@ -65,7 +65,21 @@ fun CommandScreen(s: UiState, onRecordIncome: () -> Unit) {
                         },
                         color = Muted, fontSize = 12.sp
                     )
-                    if (f.excludedForeignCount > 0) Text("${f.excludedForeignCount} transaction(s) in other currencies are not counted: no exchange rate is recorded.", color = Warn, fontSize = 12.sp)
+                    if (f.convertedForeignCount > 0) Text("${f.convertedForeignCount} other-currency transaction(s) counted at exchange rates you recorded.", color = Muted, fontSize = 12.sp)
+                    if (f.excludedForeignCount > 0) Text("${f.excludedForeignCount} transaction(s) in other currencies are not counted: record an exchange rate in Finance.", color = Warn, fontSize = 12.sp)
+                    val stale = s.fx.rates.count { com.hermitech.nomados.domain.Fx.isStale(it, s.today) }
+                    if (stale > 0) Text("$stale exchange rate(s) are over ${com.hermitech.nomados.domain.Fx.STALE_AFTER_DAYS} days old.", color = Warn, fontSize = 12.sp)
+                }
+            }
+            if (s.monthlyFlows.any { it.incomeMinor > 0 || it.expenseMinor > 0 }) item {
+                Panel {
+                    Label("Cash flow • last 6 months")
+                    val net = s.monthlyFlows.last().netMinor
+                    Text(
+                        (if (net >= 0) "+" else "") + Money.formatWhole(net, cur) + " net this month",
+                        fontWeight = FontWeight.SemiBold, color = if (net >= 0) Good else Warn
+                    )
+                    CashFlowChart(s.monthlyFlows, cur)
                 }
             }
         }

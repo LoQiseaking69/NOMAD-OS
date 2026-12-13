@@ -38,8 +38,15 @@ data class FinanceSnapshot(
     val netMonthlyBurnMinor: Long,
     /** Forecast. Null means recurring income covers the burn. */
     val runwayMonths: Double?,
-    val reserveIntact: Boolean
+    val reserveIntact: Boolean,
+    /** Entries in another currency counted at an exchange rate you recorded. */
+    val convertedForeignCount: Int = 0
 )
+
+/** Actual income and spending in one calendar month, in the base currency. */
+data class MonthFlow(val month: YearMonth, val incomeMinor: Long, val expenseMinor: Long) {
+    val netMinor: Long get() = incomeMinor - expenseMinor
+}
 
 sealed interface ReserveCheck {
     data object Allowed : ReserveCheck
@@ -126,6 +133,21 @@ object FinanceEngine {
         milestonesMinor.sorted().map {
             MilestoneProgress(it, monthlyIncomeMinor >= it, if (it <= 0) 1f else (monthlyIncomeMinor.toFloat() / it).coerceIn(0f, 1f))
         }
+
+    /** The last [months] calendar months up to and including today's, oldest first. */
+    fun monthlyFlows(entries: List<LedgerEntry>, baseCurrency: String, today: LocalDate, months: Int = 6): List<MonthFlow> {
+        val current = YearMonth.from(today)
+        val base = entries.filter { it.currency == baseCurrency }.groupBy { YearMonth.from(it.date) }
+        return (months - 1 downTo 0).map { back ->
+            val m = current.minusMonths(back.toLong())
+            val inMonth = base[m].orEmpty()
+            MonthFlow(
+                m,
+                inMonth.filter { it.direction == Direction.INCOME }.sumOf { it.amountMinor },
+                inMonth.filter { it.direction == Direction.EXPENSE }.sumOf { it.amountMinor }
+            )
+        }
+    }
 
     private fun LedgerEntry.signed() = if (direction == Direction.INCOME) amountMinor else -amountMinor
 }
