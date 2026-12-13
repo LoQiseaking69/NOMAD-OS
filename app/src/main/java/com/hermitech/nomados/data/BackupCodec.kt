@@ -80,7 +80,8 @@ object BackupCodec {
     fun decode(text: String): BackupData {
         val o = JSONObject(text)
         require(o.optString("format") == FORMAT) { "Not a NOMAD OS backup file" }
-        require(o.optInt("version") <= VERSION) { "Backup was made by a newer app version" }
+        val version = o.optInt("version")
+        require(version <= VERSION) { "Backup was made by a newer app version" }
         return BackupData(
             profile = o.optJSONObject("profile")?.let { p ->
                 PlanningProfileEntity(
@@ -159,7 +160,8 @@ object BackupCodec {
             reminders = list(o, "reminders") { j ->
                 ReminderEntity(id = j.getLong("id"), title = j.getString("title"), dueEpochDay = j.getLong("dueEpochDay"), done = j.optBoolean("done"))
             },
-            fxRates = list(o, "fxRates", optional = true) { j ->
+            // Exchange rates arrived in version 2: only older files may leave them out.
+            fxRates = list(o, "fxRates", optional = version < 2) { j ->
                 FxRateEntity(
                     currency = j.getString("currency"), basePerUnitMicros = j.getLong("basePerUnitMicros"),
                     asOfEpochDay = j.getLong("asOfEpochDay"), sourceNote = j.optString("sourceNote"),

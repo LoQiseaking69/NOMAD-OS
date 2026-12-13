@@ -38,6 +38,13 @@ class BackupCodecTest {
         val v1 = BackupCodec.encode(sample, 42).replace("\"version\": 2", "\"version\": 1")
             .replace(Regex("\"fxRates\": \\[[^\\]]*\\]"), "\"fxRates\": []")
         assertEquals(sample.copy(fxRates = emptyList()), BackupCodec.decode(v1))
+        val v1NoRates = org.json.JSONObject(v1).apply { remove("fxRates") }.toString()
+        assertEquals(sample.copy(fxRates = emptyList()), BackupCodec.decode(v1NoRates))
+    }
+
+    @Test fun versionTwoFilesMustCarryTheirRates() {
+        val v2NoRates = org.json.JSONObject(BackupCodec.encode(sample, 42)).apply { remove("fxRates") }.toString()
+        assertThrows(IllegalArgumentException::class.java) { BackupCodec.decode(v2NoRates) }
     }
 
     @Test fun missingOrWrongTypedTablesAreErrorsNotEmptyLists() {
