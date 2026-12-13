@@ -40,6 +40,16 @@ class BackupCodecTest {
         assertEquals(sample.copy(fxRates = emptyList()), BackupCodec.decode(v1))
     }
 
+    @Test fun missingOrWrongTypedTablesAreErrorsNotEmptyLists() {
+        val good = BackupCodec.encode(sample, 42)
+        val wrongType = good.replace(Regex("\"transactions\": \\[[^\\]]*\\]"), "\"transactions\": {}")
+        assertThrows(IllegalArgumentException::class.java) { BackupCodec.decode(wrongType) }
+        val missing = org.json.JSONObject(good).apply { remove("budgets") }.toString()
+        assertThrows(IllegalArgumentException::class.java) { BackupCodec.decode(missing) }
+        val badEntry = good.replace(Regex("\"budgets\": \\[[^\\]]*\\]"), "\"budgets\": [5]")
+        assertThrows(IllegalArgumentException::class.java) { BackupCodec.decode(badEntry) }
+    }
+
     @Test fun readLimitedStopsOversizedInput() {
         assertEquals(10, BackupCodec.readLimited(ByteArrayInputStream(ByteArray(10)), 10).size)
         assertThrows(IllegalArgumentException::class.java) { BackupCodec.readLimited(ByteArrayInputStream(ByteArray(11)), 10) }

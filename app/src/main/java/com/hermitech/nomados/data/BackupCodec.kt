@@ -159,7 +159,7 @@ object BackupCodec {
             reminders = list(o, "reminders") { j ->
                 ReminderEntity(id = j.getLong("id"), title = j.getString("title"), dueEpochDay = j.getLong("dueEpochDay"), done = j.optBoolean("done"))
             },
-            fxRates = list(o, "fxRates") { j ->
+            fxRates = list(o, "fxRates", optional = true) { j ->
                 FxRateEntity(
                     currency = j.getString("currency"), basePerUnitMicros = j.getLong("basePerUnitMicros"),
                     asOfEpochDay = j.getLong("asOfEpochDay"), sourceNote = j.optString("sourceNote"),
@@ -185,9 +185,21 @@ object BackupCodec {
     private fun <T> arr(items: List<T>, fill: JSONObject.(T) -> Unit): JSONArray =
         JSONArray().apply { items.forEach { put(JSONObject().apply { fill(it) }) } }
 
-    private fun <T> list(o: JSONObject, key: String, map: (JSONObject) -> T): List<T> {
-        val a = o.optJSONArray(key) ?: return emptyList()
-        return (0 until a.length()).map { map(a.getJSONObject(it)) }
+    /**
+     * Reads one table. A missing or wrong-typed table is an error, never an empty list: restoring
+     * replaces every table, so treating damage as "empty" would silently delete data.
+     * [optional] tables (added in later versions) may be absent.
+     */
+    private fun <T> list(o: JSONObject, key: String, optional: Boolean = false, map: (JSONObject) -> T): List<T> {
+        if (!o.has(key)) {
+            require(optional) { "The backup has no \"$key\" list" }
+            return emptyList()
+        }
+        val a = o.optJSONArray(key) ?: throw IllegalArgumentException("\"$key\" in the backup is not a list")
+        return (0 until a.length()).map { i ->
+            val item = a.optJSONObject(i) ?: throw IllegalArgumentException("Entry ${i + 1} of \"$key\" is not an object")
+            map(item)
+        }
     }
 
     private fun JSONObject.str(key: String): String? = if (isNull(key) || !has(key)) null else getString(key)

@@ -33,6 +33,7 @@ param(
 $ProjectSlug = 'nomad-os'
 $NeedGb = 6
 $JdkMajor = 17
+$JdkExact = $false
 $CmdlineToolsBuild = '13114758'
 $SdkPackages = @('platform-tools', 'platforms;android-35', 'build-tools;35.0.0')
 
@@ -69,6 +70,21 @@ function Run($exe, [string[]]$argList) {
 }
 
 $Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x64' }
+
+# local.properties is read as ISO-8859-1: characters outside ASCII are written as \uXXXX.
+function ConvertTo-PropertiesValue([string]$value) {
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in ($value -replace '\\', '/').ToCharArray()) {
+        if ([int]$ch -gt 126) { [void]$sb.AppendFormat('\u{0:x4}', [int]$ch) }
+        elseif ($ch -eq ':') { [void]$sb.Append('\:') }
+        else { [void]$sb.Append($ch) }
+    }
+    return $sb.ToString()
+}
+function ConvertFrom-PropertiesValue([string]$value) {
+    $v = [regex]::Replace($value, '\\u([0-9a-fA-F]{4})', { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) })
+    return ($v -replace '\\:', ':' -replace '\\\\', '\')
+}
 
 # ---- 0. Preflight --------------------------------------------------------------
 Log "Checking this computer"
@@ -117,7 +133,9 @@ function Find-Jdk {
     }
     foreach ($dir in $candidates) {
         if (-not $dir) { continue }
-        if ((Get-JavaMajor (Join-Path $dir 'bin\java.exe')) -ge $JdkMajor) { return $dir }
+        $major = Get-JavaMajor (Join-Path $dir 'bin\java.exe')
+        # Projects with a Gradle toolchain need exactly that JDK; others accept newer ones.
+        if (($JdkExact -and $major -eq $JdkMajor) -or (-not $JdkExact -and $major -ge $JdkMajor)) { return $dir }
     }
     return $null
 }
@@ -126,9 +144,9 @@ $JdkHome = Find-Jdk
 if ($JdkHome) {
     Ok "JDK at $JdkHome"
 } elseif ($CheckOnly) {
-    Warn "No JDK $JdkMajor+ found. A build would download a portable Temurin $JdkMajor into .tools\jdk."
+    Warn "No suitable JDK $JdkMajor found. A build would download a portable Temurin $JdkMajor into .tools\jdk."
 } else {
-    Log "No JDK $JdkMajor+ found. Downloading portable Temurin $JdkMajor into .tools\jdk"
+    Log "No suitable JDK $JdkMajor found. Downloading portable Temurin $JdkMajor into .tools\jdk"
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("$ProjectSlug-jdk-" + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $zip = Join-Path $tmp 'jdk.zip'
@@ -153,7 +171,7 @@ $Sdk = $env:ANDROID_HOME
 if (-not $Sdk) { $Sdk = $env:ANDROID_SDK_ROOT }
 if (-not $Sdk -and (Test-Path 'local.properties')) {
     $line = Get-Content 'local.properties' | Where-Object { $_ -like 'sdk.dir=*' } | Select-Object -First 1
-    if ($line) { $Sdk = ($line.Substring(8) -replace '\\:', ':' -replace '\\\\', '\') }
+    if ($line) { $Sdk = ConvertFrom-PropertiesValue $line.Substring(8) }
 }
 if (-not $Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 if ($Sdk -match ' ') { Warn "The Android SDK path has a space ($Sdk). The NDK and CMake can fail on such paths; set ANDROID_HOME to a path without spaces if the build fails." }
@@ -273,7 +291,7 @@ if ($CheckOnly) {
 
 # ---- 4. Build ----------------------------------------------------------------
 # Forward slashes keep local.properties free of escaping problems.
-Set-Content -Path 'local.properties' -Value ("sdk.dir=" + ($Sdk -replace '\\', '/')) -Encoding ASCII
+Set-Content -Path 'local.properties' -Value ("sdk.dir=" + (ConvertTo-PropertiesValue $Sdk)) -Encoding ASCII
 
 $tasks = @()
 if ($Clean) { $tasks += 'clean' }

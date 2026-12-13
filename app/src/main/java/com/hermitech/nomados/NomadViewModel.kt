@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -140,7 +141,9 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { repo.seedIfEmpty() }
         viewModelScope.launch {
-            state.map { it.upcoming }.distinctUntilChanged().collect { reminders ->
+            // Wait for the database's first emission: planning from the empty initial state would
+            // forget which reminders were already delivered and post them again.
+            state.filter { it.loaded }.map { it.upcoming }.distinctUntilChanged().collect { reminders ->
                 runCatching { ReminderScheduler.scheduleAll(getApplication<Application>(), reminders) }
             }
         }
@@ -290,7 +293,8 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
         val month = YearMonth.now().toString()
         val due = state.value.recurring.filter { it.active && it.lastPostedMonth != month }
         due.forEach {
-            dao.insertTransaction(
+            // A zero amount is marked as recorded but adds no transaction.
+            if (it.amountMinor > 0) dao.insertTransaction(
                 TransactionEntity(
                     amountMinor = it.amountMinor, currency = it.currency, direction = Direction.INCOME.name,
                     category = it.label, occurredAtEpochMillis = LocalDate.now().toEpochMillis(), isRecurring = true

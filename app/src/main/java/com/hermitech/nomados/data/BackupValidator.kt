@@ -48,7 +48,8 @@ object BackupValidator {
             if (!CURRENCY.matches(r.currency)) problems += "Exchange rate has an invalid currency \"${r.currency}\""
             if (r.basePerUnitMicros <= 0) problems += "Exchange rate for ${r.currency} is zero or less"
         }
-        input.budgets.groupBy { it.category.trim().lowercase() }.filter { it.value.size > 1 }.keys.forEach {
+        // Budgets are keyed by the exact category text, so "Food" and "food" can both exist.
+        input.budgets.groupBy { it.category }.filter { it.value.size > 1 }.keys.forEach {
             problems += "Budget category \"$it\" appears more than once"
         }
 
@@ -59,7 +60,8 @@ object BackupValidator {
             if (!CURRENCY.matches(p.baseCurrency)) problems += "Base currency \"${p.baseCurrency}\" is not a 3-letter code"
         }
         input.transactions.forEach { t ->
-            if (t.amountMinor <= 0) problems += "Transaction ${t.id} has an amount of zero or less"
+            // Zero is allowed: a zero recurring income could be recorded by earlier versions.
+            if (t.amountMinor < 0) problems += "Transaction ${t.id} has a negative amount"
             if (t.direction !in DIRECTIONS) problems += "Transaction ${t.id} has an unknown direction \"${t.direction}\""
             if (!CURRENCY.matches(t.currency)) problems += "Transaction ${t.id} has an invalid currency \"${t.currency}\""
             if (t.category.isBlank()) problems += "Transaction ${t.id} has no category"
@@ -86,18 +88,20 @@ object BackupValidator {
         val excludedIds = excluded.map { it.id }.toSet()
         if (excluded.isNotEmpty()) fixes += "Removed ${excluded.size} Thailand destination(s)"
         var destinations = input.destinations.filter { it.id !in excludedIds }
+        // Legs are matched against the destinations that came with the backup, before any
+        // required destination is added, so a new id can never adopt a removed one's legs.
+        val destIds = destinations.map { it.id }.toSet()
 
-        // Required destinations stay in the set.
+        // Required destinations stay in the set, with an id no destination in the file used.
         Seed.destinations.filter { it.city in Seed.requiredCities }.forEach { required ->
             if (destinations.none { it.city.equals(required.city, true) && it.country.equals(required.country, true) }) {
-                val nextId = (destinations.maxOfOrNull { it.id } ?: 0L) + 1
+                val nextId = maxOf(input.destinations.maxOfOrNull { it.id } ?: 0L, destinations.maxOfOrNull { it.id } ?: 0L) + 1
                 destinations = destinations + required.copy(id = nextId)
                 fixes += "Added back ${required.city}, which must stay in the destination set"
             }
         }
 
         // Legs need an existing destination; rule 4 for bookings.
-        val destIds = destinations.map { it.id }.toSet()
         val orphanLegs = input.legs.count { it.destinationId !in destIds }
         if (orphanLegs > 0) fixes += "Removed $orphanLegs itinerary leg(s) without a destination"
         var unconfirmedLegs = 0
@@ -113,11 +117,15 @@ object BackupValidator {
         if (thaiFacts > 0) fixes += "Removed $thaiFacts Thailand fact(s)"
         var unsourced = 0
         var unknownWork = 0
+        var unknownVerification = 0
         val facts = input.facts.filterNot { TravelEngine.isExcludedCountry(it.country) }.map { f ->
             var out = f
             if (f.workPermission !in WORK) { unknownWork++; out = out.copy(workPermission = WorkPermission.UNKNOWN.name) }
             val sourced = ComplianceEngine.checkFact(f.sourceUrl, f.jurisdiction, f.retrievedAtMillis).valid
-            val verification = if (out.verification in VERIFY) out.verification else Verification.UNVERIFIED.name
+            val verification = if (out.verification in VERIFY) out.verification else {
+                unknownVerification++
+                Verification.UNVERIFIED.name
+            }
             if (!sourced && verification == Verification.VERIFIED.name) {
                 unsourced++
                 out = out.copy(verification = Verification.UNVERIFIED.name)
@@ -128,6 +136,7 @@ object BackupValidator {
         }
         if (unsourced > 0) fixes += "Marked $unsourced fact(s) unverified: source, jurisdiction or retrieval time missing"
         if (unknownWork > 0) fixes += "Set work permission to unknown on $unknownWork fact(s)"
+        if (unknownVerification > 0) fixes += "Set $unknownVerification fact(s) with an unknown verification status to unverified"
 
         // Rule 4 for insurance and other readiness items.
         var unconfirmedItems = 0

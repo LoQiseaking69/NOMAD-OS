@@ -34,11 +34,35 @@ class BackupValidatorTest {
         val check = BackupValidator.check(
             backup(
                 transactions = listOf(tx(1), tx(1), tx(2, amount = -5), tx(3, direction = "TRANSFER"), tx(4, currency = "usd")),
-                budgets = listOf(BudgetEntity("Food", 100), BudgetEntity("food ", 200))
+                budgets = listOf(BudgetEntity("Food", 100), BudgetEntity("Food", 200))
             )
         )
         assertFalse(check.ok)
         assertEquals(5, check.problems.size)
+    }
+
+    @Test fun keepsCaseVariantBudgetsAndZeroIncome() {
+        val check = BackupValidator.check(
+            backup(transactions = listOf(tx(1, amount = 0, direction = "INCOME")), budgets = listOf(BudgetEntity("Food", 1), BudgetEntity("food", 2)))
+        )
+        assertTrue(check.problems.toString(), check.ok)
+    }
+
+    @Test fun requiredDestinationNeverAdoptsARemovedDestinationsLegs() {
+        // Bangkok (id 2) is removed; Zhengzhou must not come back as id 2 and inherit its leg.
+        val dests = listOf(DestinationEntity(id = 1, city = "Hue", country = "Vietnam"), DestinationEntity(id = 2, city = "Bangkok", country = "Thailand"))
+        val legs = listOf(ItineraryLegEntity(id = 9, destinationId = 2, arriveEpochDay = 1, departEpochDay = 2))
+        val check = BackupValidator.check(backup(destinations = dests, legs = legs))
+        assertEquals(3L, check.data.destinations.single { it.city == "Zhengzhou" }.id)
+        assertTrue(check.data.legs.isEmpty())
+    }
+
+    @Test fun reportsUnknownVerificationValues() {
+        val fact = SourcedFactEntity(id = 1, category = "TAX", country = "Japan", title = "Residency", sourceUrl = "https://x.go.jp",
+            jurisdiction = "Japan", retrievedAtMillis = 5, verification = "TYPO")
+        val check = BackupValidator.check(backup(facts = listOf(fact)))
+        assertEquals("UNVERIFIED", check.data.facts.single().verification)
+        assertTrue(check.fixes.any { it.contains("unknown verification") })
     }
 
     @Test fun blocksVaultNamesOutsideTheVault() {

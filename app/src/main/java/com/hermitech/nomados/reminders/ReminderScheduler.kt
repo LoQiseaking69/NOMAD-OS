@@ -92,6 +92,10 @@ object ReminderScheduler {
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         ensureChannel(context)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        // If notifications or this channel are switched off, nothing would show: don't record it
+        // as delivered, so it is posted once they are switched back on and alarms are re-planned.
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "NOMAD OS reminder" }
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -104,8 +108,8 @@ object ReminderScheduler {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        // One notification id per reminder, so two reminders never replace each other.
-        context.getSystemService(NotificationManager::class.java).notify(key.ifEmpty { title }.hashCode(), notification)
+        // The full key is the notification tag, so two reminders never replace each other.
+        nm.notify(key.ifEmpty { title }, 0, notification)
         markDelivered(context, key)
     }
 
