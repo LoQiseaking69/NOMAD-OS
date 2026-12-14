@@ -90,7 +90,10 @@ find_jdk() {
     candidates+=("$(/usr/libexec/java_home -v "$JDK_MAJOR+" 2>/dev/null || true)")
   fi
   for home in "${candidates[@]}"; do
-    [[ -n "$home" && -x "$home/bin/java" ]] || continue
+    # Gradle's Android toolchain requires a full JDK, not a JRE-only image.
+    # Check javac explicitly because some environments expose java from a
+    # runtime-only installation and fail later with JAVA_COMPILER errors.
+    [[ -n "$home" && -x "$home/bin/java" && -x "$home/bin/javac" ]] || continue
     local v; v="$(java_major "$home/bin/java")"
     if [[ -n "$v" && "$v" -ge "$JDK_MAJOR" ]]; then echo "$home"; return 0; fi
   done
@@ -100,10 +103,10 @@ find_jdk() {
 if JDK_HOME="$(find_jdk)"; then
   log "Using JDK at $JDK_HOME"
 elif (( CHECK )); then
-  log "No JDK $JDK_MAJOR+ found; a build would download a portable Temurin $JDK_MAJOR into .tools/jdk"
+  log "No compiler-capable JDK $JDK_MAJOR+ found; a build would download a portable Temurin $JDK_MAJOR into .tools/jdk"
   JDK_HOME=""
 else
-  log "No JDK $JDK_MAJOR+ found. Downloading portable Temurin $JDK_MAJOR into .tools/jdk"
+  log "No compiler-capable JDK $JDK_MAJOR+ found. Downloading portable Temurin $JDK_MAJOR into .tools/jdk"
   mkdir -p "$ROOT/.tools"
   tmp="$(mktemp -d)"
   curl -fL --retry 3 -o "$tmp/jdk.tar.gz" \
