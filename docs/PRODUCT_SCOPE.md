@@ -13,6 +13,17 @@
 - Network Bubble supervision and verification evidence
 - Connectivity and communications
 - Offline data and backup/recovery
+- Account integrations and Custom MCP gateway
+- Electronics service-arbitrage recommendations
+
+## Integrations and arbitrage scope
+- Provider connectors use authenticated, least-privilege gateways; Android stores only Keystore secret references.
+- Account streams use idempotent event keys, cursors, offline cache, freshness thresholds, and explicit stale/error states.
+- Fiverr MCP is used for electronics-sector discovery, seller vetting, gig comparison, and project scoping.
+- Recommendations normalize price, delivery, ratings, revisions, availability, margin, quality, turnaround, and risk.
+- Messaging, checkout, purchase, requirement submission, revision requests, and delivery acceptance require separate human approval.
+- No provider response, margin, availability, order, payment, or execution is fabricated when a connector is unavailable.
+- External account writes and marketplace actions are audited and kept separate from sourced recommendations.
 
 ## Network Bubble scope
 - Travel gateway: GL.iNet Beryl 7 (GL-MT3600BE)

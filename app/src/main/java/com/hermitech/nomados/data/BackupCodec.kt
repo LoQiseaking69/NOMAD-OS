@@ -11,8 +11,8 @@ import org.json.JSONObject
  */
 object BackupCodec {
     const val FORMAT = "nomad-os-backup"
-    /** 2: adds fxRates. Version 1 files still restore (with no rates). */
-    const val VERSION = 2
+    /** 3: adds integration metadata and arbitrage records. Older files still restore. */
+    const val VERSION = 3
 
     fun encode(d: BackupData, createdAtMillis: Long): String = JSONObject().apply {
         put("format", FORMAT)
@@ -74,6 +74,21 @@ object BackupCodec {
         put("fxRates", arr(d.fxRates) { x ->
             put("currency", x.currency); put("basePerUnitMicros", x.basePerUnitMicros); put("asOfEpochDay", x.asOfEpochDay)
             put("sourceNote", x.sourceNote); put("provenance", x.provenance)
+        })
+        put("connections", arr(d.connections) { x ->
+            put("id", x.id); put("provider", x.provider); put("displayName", x.displayName); put("endpoint", x.endpoint)
+            putOpt("credentialAlias", x.credentialAlias); put("scopes", x.scopes); put("status", x.status)
+            putOpt("lastSuccessfulSyncMillis", x.lastSuccessfulSyncMillis); putOpt("lastError", x.lastError)
+            put("staleAfterMillis", x.staleAfterMillis); put("updatedAtMillis", x.updatedAtMillis)
+        })
+        put("opportunities", arr(d.opportunities) { x ->
+            put("id", x.id); put("category", x.category); put("buyerRequirement", x.buyerRequirement)
+            putOpt("providerUsername", x.providerUsername); put("serviceTitle", x.serviceTitle); putOpt("sourceUrl", x.sourceUrl)
+            putOpt("priceMinor", x.priceMinor); put("currency", x.currency); putOpt("deliveryDays", x.deliveryDays)
+            putOpt("ratingMicros", x.ratingMicros); putOpt("reviewCount", x.reviewCount); putOpt("revisions", x.revisions)
+            putOpt("estimatedResaleMinor", x.estimatedResaleMinor); put("riskScore", x.riskScore); put("qualityScore", x.qualityScore)
+            put("marginScore", x.marginScore); put("turnaroundScore", x.turnaroundScore); put("compositeScore", x.compositeScore)
+            put("status", x.status); put("retrievedAtMillis", x.retrievedAtMillis); put("staleAfterMillis", x.staleAfterMillis); put("provenance", x.provenance)
         })
     }.toString(2)
 
@@ -167,6 +182,12 @@ object BackupCodec {
                     asOfEpochDay = j.getLong("asOfEpochDay"), sourceNote = j.optString("sourceNote"),
                     provenance = j.optString("provenance", Provenance.USER_ENTERED)
                 )
+            },
+            connections = list(o, "connections", optional = version < 3) { j ->
+                AccountConnectionEntity(j.getString("id"), j.getString("provider"), j.getString("displayName"), j.getString("endpoint"), j.str("credentialAlias"), j.optString("scopes", "read"), j.optString("status", ConnectionStatus.NOT_CONFIGURED), j.long("lastSuccessfulSyncMillis"), j.str("lastError"), j.optLong("staleAfterMillis", 900000), j.optLong("updatedAtMillis", 0))
+            },
+            opportunities = list(o, "opportunities", optional = version < 3) { j ->
+                ArbitrageOpportunityEntity(j.getString("id"), j.getString("category"), j.getString("buyerRequirement"), j.str("providerUsername"), j.getString("serviceTitle"), j.str("sourceUrl"), j.long("priceMinor"), j.optString("currency", "USD"), j.int("deliveryDays"), j.long("ratingMicros"), j.int("reviewCount"), j.int("revisions"), j.long("estimatedResaleMinor"), j.optInt("riskScore"), j.optInt("qualityScore"), j.optInt("marginScore"), j.optInt("turnaroundScore"), j.optInt("compositeScore"), j.optString("status", ArbitrageStatus.RECOMMENDED), j.optLong("retrievedAtMillis"), j.optLong("staleAfterMillis", 86400000), j.optString("provenance", Provenance.SOURCED))
             }
         )
     }

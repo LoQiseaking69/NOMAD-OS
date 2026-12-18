@@ -12,5 +12,9 @@ data class BackupData(
     val documents: List<DocumentEntity>,
     val readiness: List<ReadinessItemEntity>,
     val reminders: List<ReminderEntity>,
-    val fxRates: List<FxRateEntity> = emptyList()
+    val fxRates: List<FxRateEntity> = emptyList(),
+    val connections: List<AccountConnectionEntity> = emptyList(),
+    val accountEvents: List<AccountEventEntity> = emptyList(),
+    val opportunities: List<ArbitrageOpportunityEntity> = emptyList(),
+    val integrationAudit: List<IntegrationAuditEntity> = emptyList()
 )

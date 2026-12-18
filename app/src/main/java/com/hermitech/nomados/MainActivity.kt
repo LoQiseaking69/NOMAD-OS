@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -48,6 +49,8 @@ import com.hermitech.nomados.ui.NomadTheme
 import com.hermitech.nomados.ui.PanelBg
 import com.hermitech.nomados.ui.SafetyScreen
 import com.hermitech.nomados.ui.TravelScreen
+import com.hermitech.nomados.arbitrage.ArbitrageScreen
+import com.hermitech.nomados.arbitrage.ArbitrageViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,11 +67,13 @@ private val TABS = listOf(
     Tab("Finance", Icons.Default.AccountBalanceWallet),
     Tab("Travel", Icons.Default.Flight),
     Tab("Comply", Icons.Default.Gavel),
-    Tab("Safety", Icons.Default.Shield)
+    Tab("Safety", Icons.Default.Shield),
+    Tab("Arbitrage", Icons.Default.Storefront)
 )
 
 @Composable
 private fun NomadApp(vm: NomadViewModel = viewModel()) {
+    val arbitrageVm: ArbitrageViewModel = viewModel()
     val state by vm.state.collectAsState()
     val message by vm.message.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -101,6 +106,7 @@ private fun NomadApp(vm: NomadViewModel = viewModel()) {
                     state.budgetStatuses.count { it.overBudget },
                     state.itineraryIssues.size,
                     state.assessments.count { it.overstay },
+                    0,
                     0
                 )
                 TABS.forEachIndexed { i, t ->
@@ -129,7 +135,8 @@ private fun NomadApp(vm: NomadViewModel = viewModel()) {
                 1 -> FinanceScreen(state, vm)
                 2 -> TravelScreen(state, vm)
                 3 -> ComplianceScreen(state, vm)
-                else -> SafetyScreen(state, vm)
+                4 -> SafetyScreen(state, vm)
+                else -> ArbitrageScreen(arbitrageVm)
             }
         }
     }

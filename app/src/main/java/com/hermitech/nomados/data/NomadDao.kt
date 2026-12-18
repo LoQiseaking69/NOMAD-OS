@@ -10,6 +10,53 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NomadDao {
+    // Integrations and service arbitrage
+    @Query("SELECT * FROM account_connections ORDER BY displayName")
+    fun observeConnections(): Flow<List<AccountConnectionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveConnection(item: AccountConnectionEntity)
+
+    @Query("SELECT * FROM account_connections")
+    suspend fun allConnections(): List<AccountConnectionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAccountEvents(items: List<AccountEventEntity>)
+
+    @Query("SELECT * FROM account_events ORDER BY receivedAtMillis DESC")
+    fun observeAccountEvents(): Flow<List<AccountEventEntity>>
+
+    @Query("SELECT * FROM account_events")
+    suspend fun allAccountEvents(): List<AccountEventEntity>
+
+    @Query("SELECT * FROM arbitrage_opportunities ORDER BY compositeScore DESC, retrievedAtMillis DESC")
+    fun observeOpportunities(): Flow<List<ArbitrageOpportunityEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveOpportunity(item: ArbitrageOpportunityEntity)
+
+    @Query("SELECT * FROM arbitrage_opportunities")
+    suspend fun allOpportunities(): List<ArbitrageOpportunityEntity>
+
+    @Insert
+    suspend fun addAudit(item: IntegrationAuditEntity)
+
+    @Query("SELECT * FROM integration_audit ORDER BY createdAtMillis DESC")
+    fun observeAudit(): Flow<List<IntegrationAuditEntity>>
+
+    @Query("SELECT * FROM integration_audit")
+    suspend fun allAudit(): List<IntegrationAuditEntity>
+
+    @Query("DELETE FROM account_connections") suspend fun clearConnections()
+    @Query("DELETE FROM account_events") suspend fun clearAccountEvents()
+    @Query("DELETE FROM arbitrage_opportunities") suspend fun clearOpportunities()
+    @Query("DELETE FROM integration_audit") suspend fun clearAudit()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertConnections(items: List<AccountConnectionEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAccountEventsForRestore(items: List<AccountEventEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertOpportunities(items: List<ArbitrageOpportunityEntity>)
+    @Insert suspend fun insertAudit(items: List<IntegrationAuditEntity>)
+
     // Ledger
     @Query("SELECT * FROM transactions ORDER BY occurredAtEpochMillis DESC")
     fun observeTransactions(): Flow<List<TransactionEntity>>

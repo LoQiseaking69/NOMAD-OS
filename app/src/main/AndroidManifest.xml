@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Deadline reminders. The app makes no network requests. -->
+    <!-- Connector-backed account sync and Custom MCP gateway health checks. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Re-registers reminder alarms after a restart (alarms do not survive a reboot). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
