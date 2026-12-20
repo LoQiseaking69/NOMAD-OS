@@ -111,7 +111,6 @@ object BubbleHealthEvaluator {
             network.firewall.ipv6Contained && network.dns.protected && !network.dns.leakDetected &&
             network.egress.verified
 }
-}
 
 object BubbleSecurityEvaluator {
     fun violations(network: BubbleNetwork): List<String> = buildList {

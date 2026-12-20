@@ -34,7 +34,7 @@ The app is hybrid: Room provides resilient local read/write access, while config
 - Monthly recurring income: USD 0 until configured
 - Protected reserve: USD 0 until configured
 - Income milestones: none until configured
-- Destinations: Georgia, China (including Zhengzhou), Vietnam, Japan
+- Destinations: empty until configured
 
 ## Repository layout
 ```

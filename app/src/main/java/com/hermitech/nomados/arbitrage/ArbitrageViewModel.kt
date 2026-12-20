@@ -34,7 +34,7 @@ class ArbitrageViewModel(app: Application) : AndroidViewModel(app) {
                 (existing ?: AccountConnectionEntity(id = id.trim(), provider = "USER_GATEWAY", displayName = displayName.trim(), endpoint = cleanEndpoint))
                     .copy(displayName = displayName.trim(), endpoint = cleanEndpoint, scopes = scopes.trim().ifBlank { "read" }, status = ConnectionStatus.READY, lastError = null, updatedAtMillis = System.currentTimeMillis())
             )
-            dao.addAudit(IntegrationAuditEntity("CONFIGURE_GATEWAY", id, "USER_SAVED", "Endpoint stored without credentials."))
+            dao.addAudit(IntegrationAuditEntity(action = "CONFIGURE_GATEWAY", target = id, decision = "USER_SAVED", details = "Endpoint stored without credentials."))
         }
         return null
     }
@@ -47,10 +47,10 @@ class ArbitrageViewModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             if (result.isSuccess) {
                 dao.saveConnection(connection.copy(status = ConnectionStatus.HEALTHY, lastSuccessfulSyncMillis = now, updatedAtMillis = now))
-                dao.addAudit(IntegrationAuditEntity("HEALTH_CHECK", connection.id, "READ_ONLY_SUCCESS", result.getOrNull().orEmpty()))
+                dao.addAudit(IntegrationAuditEntity(action = "HEALTH_CHECK", target = connection.id, decision = "READ_ONLY_SUCCESS", details = result.getOrNull().orEmpty()))
             } else {
                 dao.saveConnection(connection.copy(status = ConnectionStatus.FAILED, lastError = result.exceptionOrNull()?.message?.take(300), updatedAtMillis = now))
-                dao.addAudit(IntegrationAuditEntity("HEALTH_CHECK", connection.id, "FAILED", result.exceptionOrNull()?.message?.take(300).orEmpty()))
+                dao.addAudit(IntegrationAuditEntity(action = "HEALTH_CHECK", target = connection.id, decision = "FAILED", details = result.exceptionOrNull()?.message?.take(300).orEmpty()))
             }
         }
     }
@@ -72,22 +72,22 @@ class ArbitrageViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrElse { emptyList() }
                 if (events.isNotEmpty()) dao.insertAccountEvents(events)
                 dao.saveConnection(connection.copy(status = ConnectionStatus.HEALTHY, lastSuccessfulSyncMillis = now, lastError = null, updatedAtMillis = now))
-                dao.addAudit(IntegrationAuditEntity("SYNC_EVENTS", connection.id, "READ_ONLY_SUCCESS", "Received ${events.size} event(s). Cursor: ${synced.cursor ?: "none"}"))
+                dao.addAudit(IntegrationAuditEntity(action = "SYNC_EVENTS", target = connection.id, decision = "READ_ONLY_SUCCESS", details = "Received ${events.size} event(s). Cursor: ${synced.cursor ?: "none"}"))
             }.onFailure { error ->
                 dao.saveConnection(connection.copy(status = ConnectionStatus.FAILED, lastError = error.message?.take(300), updatedAtMillis = now))
-                dao.addAudit(IntegrationAuditEntity("SYNC_EVENTS", connection.id, "FAILED", error.message?.take(300).orEmpty()))
+                dao.addAudit(IntegrationAuditEntity(action = "SYNC_EVENTS", target = connection.id, decision = "FAILED", details = error.message?.take(300).orEmpty()))
             }
         }
     }
 
     fun markForReview(item: ArbitrageOpportunityEntity) = viewModelScope.launch {
         dao.saveOpportunity(item.copy(status = ArbitrageStatus.NEEDS_REVIEW))
-        dao.addAudit(IntegrationAuditEntity("REVIEW_OPPORTUNITY", item.id, "USER_REVIEW_REQUIRED", "No marketplace action was taken."))
+        dao.addAudit(IntegrationAuditEntity(action = "REVIEW_OPPORTUNITY", target = item.id, decision = "USER_REVIEW_REQUIRED", details = "No marketplace action was taken."))
     }
 
     fun approveContact(item: ArbitrageOpportunityEntity) = viewModelScope.launch {
         dao.saveOpportunity(item.copy(status = ArbitrageStatus.APPROVED_TO_CONTACT))
-        dao.addAudit(IntegrationAuditEntity("CONTACT_SELLER", item.id, "APPROVED_PENDING_EXTERNAL_ACTION", "Approval recorded; sending a Fiverr message requires a separate explicit action."))
+        dao.addAudit(IntegrationAuditEntity(action = "CONTACT_SELLER", target = item.id, decision = "APPROVED_PENDING_EXTERNAL_ACTION", details = "Approval recorded; sending a Fiverr message requires a separate explicit action."))
     }
 
     fun saveOpportunity(item: ArbitrageOpportunityEntity) = viewModelScope.launch {
