@@ -9,8 +9,8 @@
     <application
         android:allowBackup="false"
         android:label="NOMAD OS"
-        android:icon="@drawable/ic_nomad_os"
-        android:roundIcon="@drawable/ic_nomad_os"
+        android:icon="@mipmap/ic_nomad_os"
+        android:roundIcon="@mipmap/ic_nomad_os"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
         <activity
