@@ -44,7 +44,7 @@ class BubbleDomainTest {
     }
 
     @Test fun usageNeverCountsNegativeSamples() {
-        assertEquals(100L, BubbleDataUsageCalculator.totalBytes(listOf(BubbleUsageSnapshot(1, 100), BubbleUsageSnapshot(2, -5))))
+        assertEquals(100L, BubbleDataUsageCalculator.totalBytes(listOf(BubbleUsageSnapshot(1, 100, EvidenceSource.APPLICATION), BubbleUsageSnapshot(2, -5, EvidenceSource.APPLICATION))))
         assertEquals(70, BubbleDataUsageCalculator.thresholdPercent(70, 100))
     }
 }
