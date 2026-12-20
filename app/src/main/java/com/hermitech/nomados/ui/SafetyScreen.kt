@@ -69,7 +69,7 @@ fun SafetyScreen(s: UiState, vm: NomadViewModel) {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenTitle("SAFETY", "Vault and readiness", "Encrypted documents, cover, contacts and backups. Everything works offline.") }
+        item { ScreenTitle("SAFETY", "Vault and readiness", "Encrypted documents, cover, contacts and hybrid local/API continuity.") }
 
         item { SectionHeader("Encrypted document vault") { AddButton("document") { addDoc = true } } }
         item { Text("Files are encrypted with a key held in this phone's secure hardware. They can't be opened on another device.", color = Muted, fontSize = 12.sp) }
@@ -131,7 +131,7 @@ fun SafetyScreen(s: UiState, vm: NomadViewModel) {
             }
         }
         item {
-            Text("Connectivity: the app needs no internet. Data stays on this device unless you share or back it up.", color = Muted, fontSize = 11.sp)
+            Text("Hybrid mode: local records remain available during outages; configured APIs and MCP connectors sync finance and operations when connected. Connection state and stale data are shown explicitly.", color = Muted, fontSize = 11.sp)
         }
     }
 

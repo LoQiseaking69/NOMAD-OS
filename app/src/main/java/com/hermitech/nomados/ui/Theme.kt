@@ -5,14 +5,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Ink = Color(0xFF0A1020)
-val PanelBg = Color(0xFF151F33)
-val PanelHigh = Color(0xFF1D2A44)
-val Accent = Color(0xFF6CB6FF)
-val Muted = Color(0xFFA9B6CC) // 7:1+ contrast on Ink for small text
-val Good = Color(0xFF7BD88F)
-val Warn = Color(0xFFFFC66D)
-val Bad = Color(0xFFFF8A80)
+// Cyberpunk palette: deep navy surfaces with high-contrast cyan and magenta signals.
+val Ink = Color(0xFF070A12)
+val PanelBg = Color(0xFF101827)
+val PanelHigh = Color(0xFF1A2940)
+val Accent = Color(0xFF58E6FF)
+val NeonPink = Color(0xFFFF4FD8)
+val Muted = Color(0xFFB8C7DA)
+val Good = Color(0xFF8CFFB0)
+val Warn = Color(0xFFFFD166)
+val Bad = Color(0xFFFF7B8B)
 
 @Composable
 fun NomadTheme(content: @Composable () -> Unit) {
@@ -20,11 +22,14 @@ fun NomadTheme(content: @Composable () -> Unit) {
         colorScheme = darkColorScheme(
             primary = Accent,
             onPrimary = Ink,
+            secondary = NeonPink,
+            onSecondary = Ink,
+            tertiary = Good,
             background = Ink,
             surface = PanelBg,
             surfaceVariant = PanelHigh,
-            onBackground = Color.White,
-            onSurface = Color.White,
+            onBackground = Color(0xFFF5F8FF),
+            onSurface = Color(0xFFF5F8FF),
             onSurfaceVariant = Muted,
             error = Bad
         ),

@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Dashboard
@@ -129,7 +130,11 @@ private fun NomadApp(vm: NomadViewModel = viewModel()) {
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().background(Ink).padding(padding)) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.radialGradient(listOf(PanelBg, Ink), radius = 1100f))
+                .padding(padding)
+        ) {
             when (tab) {
                 0 -> CommandScreen(state, onRecordIncome = { vm.recordRecurringIncome() })
                 1 -> FinanceScreen(state, vm)

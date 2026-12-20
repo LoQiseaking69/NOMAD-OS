@@ -28,13 +28,13 @@ data class TransactionEntity(
 @Entity(tableName = "planning_profile")
 data class PlanningProfileEntity(
     @PrimaryKey val id: Int = 1,
-    val startingCapitalMinor: Long = 1_000_000,
-    val monthlyIncomeMinor: Long = 90_000,
-    val protectedReserveMinor: Long = 500_000,
+    val startingCapitalMinor: Long = 0,
+    val monthlyIncomeMinor: Long = 0,
+    val protectedReserveMinor: Long = 0,
     val baseCurrency: String = "USD",
     val reserveLocked: Boolean = true,
     /** Comma-separated monthly income milestones in minor units. */
-    val milestonesCsv: String = "120000,180000,250000"
+    val milestonesCsv: String = ""
 )
 
 @Entity(tableName = "recurring_income")

@@ -105,7 +105,7 @@ object BackupCodec {
                     protectedReserveMinor = p.getLong("protectedReserveMinor"),
                     baseCurrency = p.getString("baseCurrency"),
                     reserveLocked = p.optBoolean("reserveLocked", true),
-                    milestonesCsv = p.optString("milestonesCsv", "120000,180000,250000")
+                    milestonesCsv = p.optString("milestonesCsv", "")
                 )
             },
             transactions = list(o, "transactions") { j ->

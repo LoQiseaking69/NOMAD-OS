@@ -12,13 +12,13 @@
   </p>
 
   <p>
-    Offline-first Android command center for managing an international nomadic lifestyle.
+    Hybrid Android command center for managing an international nomadic lifestyle.
   </p>
 </div>
 
 ## Current implementation status (v0.2.0)
 
-An offline-first first build of every milestone below. All data stays on the device.
+The app is hybrid: Room provides resilient local read/write access, while configured APIs and MCP connectors synchronize finance, operations, and sourced records when connected. Sync status and stale data remain explicit.
 
 - **Command center:** spendable balance, protected reserve status, runway forecast, six-month income and spending chart, deadlines, income milestones, current or next stay. Tabs show how many items need attention (overdue deadlines, budgets over limit, itinerary issues, overstays).
 - **Finance:** ledger of actual transactions in any currency (with search), exchange rates you record (rate, date and source; flagged after 30 days) so other currencies count toward balance, budgets, runway and destination costs, recurring income (recorded only when you confirm it arrived), monthly budgets by category, reserve lock that blocks expenses dipping into the reserve unless marked as an emergency withdrawal, runway from recent spending or from your destination estimate.
@@ -30,10 +30,10 @@ An offline-first first build of every milestone below. All data stays on the dev
 - **Quality:** unit tests for the finance, travel, compliance, money, reminder, alarm-planning, backup and vault-path logic (run by the build scripts); content descriptions and heading semantics for screen readers.
 
 ## Baseline profile
-- Starting capital: USD 10,000
-- Monthly recurring income: USD 900
-- Protected reserve: USD 5,000
-- Income milestones: USD 1,200 / 1,800 / 2,500
+- Starting capital: USD 0 until configured
+- Monthly recurring income: USD 0 until configured
+- Protected reserve: USD 0 until configured
+- Income milestones: none until configured
 - Destinations: Georgia, China (including Zhengzhou), Vietnam, Japan
 
 ## Repository layout
@@ -93,18 +93,18 @@ Without it, `-Release` produces `dist/NOMAD-OS-<version>-release-unsigned.apk`.
 If you already have Android Studio and SDK 35, `./gradlew assembleDebug` works directly. The project uses Gradle Kotlin DSL and a version catalog.
 
 ## Important limitations
-No app can be literally fault-proof. This foundation is designed to grow toward fault tolerance, data integrity, offline operation, backups, and recoverability. Visa rules, tax rules, live prices, and booking availability must be sourced and timestamped before being treated as verified. The app must never infer work authorization or immigration status.
+No app can be literally fault-proof. This hybrid foundation is designed for fault tolerance, data integrity, connected synchronization, local continuity, backups, and recoverability. Visa rules, tax rules, live prices, and booking availability must be sourced and timestamped before being treated as verified. The app must never infer work authorization or immigration status.
 
 ## Milestones
 1. [x] Transaction ledger, recurring income, budgets, runway, and reserve lock.
 2. [x] Destination cost models and itinerary planner.
 3. [x] Immigration source registry with effective dates and reminders.
 4. [x] Encrypted document vault and emergency packet.
-5. [x] Insurance, healthcare, tax-residency, connectivity, and offline backup.
+5. [x] Insurance, healthcare, tax-residency, connectivity, and hybrid backup/sync.
 6. [x] Automated tests, backup/restore, accessibility, and release build.
 
 ### Not in this first build
-- Live exchange rates: the app never fetches rates. A transaction in a currency with no recorded rate is kept but not counted.
-- Cloud sync between devices: backups are manual JSON files.
+- Live exchange rates: exchange-rate/API connectors are configurable; a transaction in a currency with no fresh recorded rate is kept but not counted.
+- Connected sync: account streams use configured APIs/MCP gateways with cursors, idempotent events, freshness thresholds, and explicit stale/error states.
 - Vault files cannot move to a new phone: their key lives in this phone's Keystore.
 - No live visa, tax or price feeds. Every fact is one you enter with its source.

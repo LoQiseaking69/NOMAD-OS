@@ -7,7 +7,7 @@ package com.hermitech.nomados.data
 object Seed {
     val profile = PlanningProfileEntity()
 
-    val recurringIncome = listOf(RecurringIncomeEntity(label = "Recurring income", amountMinor = 90_000))
+    val recurringIncome = emptyList<RecurringIncomeEntity>()
 
     val destinations = listOf(
         DestinationEntity(city = "Kutaisi", country = "Georgia", note = "Primary low-cost base"),

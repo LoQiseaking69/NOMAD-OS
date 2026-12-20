@@ -174,7 +174,7 @@ fun FinanceScreen(s: UiState, vm: NomadViewModel) {
             Field("$cur per 1 unit", rate, { rate = it }, number = true, hint = "0.3642")
             Field("Rate date (YYYY-MM-DD)", asOf, { asOf = it })
             Field("Where you got it (optional)", source, { source = it }, hint = "Bank statement")
-            Text("Saving replaces any earlier rate for the same currency. The app never fetches rates.", color = Muted, fontSize = 12.sp)
+            Text("Saving replaces any earlier rate for the same currency. Connected rate providers can be configured from Remote Ops; stale or missing rates are never hidden.", color = Muted, fontSize = 12.sp)
         }
     }
     if (newRecurring) RecurringDialog(null, vm) { newRecurring = false }

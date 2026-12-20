@@ -5,9 +5,9 @@ import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
- * An exchange rate the user recorded: [basePerUnitMicros] is how many base-currency units one
- * unit of [currency] is worth, times 1,000,000 (so 0.364 becomes 364000). The app never fetches
- * rates; every rate carries the day it was recorded for (data rules 2 and 7).
+ * An exchange rate sourced through a configured provider or entered by the user:
+ * [basePerUnitMicros] is how many base-currency units one unit of [currency] is worth, times
+ * 1,000,000 (so 0.364 becomes 364000). Every rate carries its source day (data rules 2 and 7).
  */
 data class FxRate(val currency: String, val basePerUnitMicros: Long, val asOf: LocalDate, val sourceNote: String = "")
 

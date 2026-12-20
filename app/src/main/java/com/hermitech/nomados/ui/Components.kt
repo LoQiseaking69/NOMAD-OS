@@ -25,6 +25,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,16 +65,26 @@ fun SectionHeader(text: String, action: (@Composable () -> Unit)? = null) {
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = PanelBg), shape = RoundedCornerShape(16.dp)) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = PanelBg),
+        border = BorderStroke(1.dp, PanelHigh),
+        shape = RoundedCornerShape(16.dp)
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
 @Composable
 fun MetricCard(label: String, value: String, modifier: Modifier = Modifier, caption: String? = null, valueColor: Color = Color.White) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = PanelBg), shape = RoundedCornerShape(16.dp)) {
+    Card(
+        modifier,
+        colors = CardDefaults.cardColors(containerColor = PanelBg),
+        border = BorderStroke(1.dp, Accent.copy(alpha = 0.42f)),
+        shape = RoundedCornerShape(16.dp)
+    ) {
         Column(Modifier.padding(14.dp).semantics(mergeDescendants = true) {}) {
-            Text(label, color = Muted, fontSize = 12.sp)
+            Text("// $label", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = valueColor)
             caption?.let { Text(it, color = Muted, fontSize = 11.sp) }
         }
