@@ -35,7 +35,8 @@ class BackupCodecTest {
     }
 
     @Test fun versionOneFilesStillRestoreWithoutRates() {
-        val v1 = BackupCodec.encode(sample, 42).replace("\"version\": 2", "\"version\": 1")
+        // Any current file, rewritten as version 1 (before exchange rates, connections and opportunities).
+        val v1 = BackupCodec.encode(sample, 42).replace(Regex("\"version\": \\d+"), "\"version\": 1")
             .replace(Regex("\"fxRates\": \\[[^\\]]*\\]"), "\"fxRates\": []")
         assertEquals(sample.copy(fxRates = emptyList()), BackupCodec.decode(v1))
         val v1NoRates = org.json.JSONObject(v1).apply { remove("fxRates") }.toString()

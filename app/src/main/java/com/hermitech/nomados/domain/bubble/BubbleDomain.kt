@@ -113,6 +113,12 @@ object BubbleHealthEvaluator {
 }
 
 object BubbleSecurityEvaluator {
+    const val DNS_LEAK = "DNS leakage detected"
+
+    /**
+     * Problems with the configuration or with evidence that the controls are in place. A detected
+     * leak is a failed end-to-end result, not missing configuration: see [policyViolations].
+     */
     fun violations(network: BubbleNetwork): List<String> = buildList {
         addAll(SubnetValidator.validate(network.configuration))
         if (!network.configuration.failClosed) add("Fail-closed policy is disabled")
@@ -122,10 +128,13 @@ object BubbleSecurityEvaluator {
         if (!network.firewall.ipv6Contained || !network.configuration.ipv6Allowed) {
             if (!network.firewall.ipv6Contained) add("IPv6 containment is not verified")
         }
-        if (network.dns.leakDetected) add("DNS leakage detected")
+        if (network.dns.leakDetected) add(DNS_LEAK)
         if (!network.dns.protected) add("DNS protection is not verified")
     }
 }
+
+/** The violations that keep a bubble from being tested at all. A leak found while testing doesn't. */
+fun BubbleSecurityEvaluator.policyViolations(network: BubbleNetwork): List<String> = violations(network).filterNot { it == BubbleSecurityEvaluator.DNS_LEAK }
 
 object BubbleReadinessEvaluator {
     fun evaluate(network: BubbleNetwork, nowEpochMillis: Long, staleAfterMillis: Long): ReadinessResult {
@@ -140,13 +149,13 @@ object BubbleReadinessEvaluator {
                 nowEpochMillis - it.timestampEpochMillis > staleAfterMillis
         }
         if (stale) reasons += "One or more observations are stale"
-        if (BubbleSecurityEvaluator.violations(network).isNotEmpty()) reasons += "Security policy is not verified"
+        if (BubbleSecurityEvaluator.policyViolations(network).isNotEmpty()) reasons += "Security policy is not verified"
         if (reasons.any { it.contains("overlap") || it == "Unsafe routing policy" }) return ReadinessResult(BubbleReadiness.FAILED, reasons.distinct())
         if (!network.nodes.all { it.configured }) return ReadinessResult(BubbleReadiness.INCOMPLETE, reasons.distinct())
         if (reasons.isNotEmpty()) return ReadinessResult(BubbleReadiness.AWAITING_VERIFICATION, reasons.distinct())
         return if (BubbleHealthEvaluator.isEndToEndVerified(network))
             ReadinessResult(BubbleReadiness.OPERATIONAL, emptyList())
-        else ReadinessResult(BubbleReadiness.READY_FOR_TESTING, listOf("End-to-end verification is incomplete"))
+        else ReadinessResult(BubbleReadiness.READY_FOR_TESTING, listOfNotNull("End-to-end verification is incomplete", if (network.dns.leakDetected) BubbleSecurityEvaluator.DNS_LEAK else null))
     }
 }
 

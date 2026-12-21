@@ -9,10 +9,17 @@ object Seed {
 
     val recurringIncome = emptyList<RecurringIncomeEntity>()
 
-    val destinations = emptyList<DestinationEntity>()
+    /**
+     * Destinations that must always be in the set (data rule: Zhengzhou stays). They start with no
+     * cost estimate: the app never invents prices.
+     */
+    val requiredDestinations = listOf(DestinationEntity(city = "Zhengzhou", country = "China", note = "Must stay in the destination set"))
+
+    /** First run starts with the required destinations only. */
+    val destinations = requiredDestinations
 
     val readiness = emptyList<ReadinessItemEntity>()
 
     /** Destinations that must stay in the set (data rules). */
-    val requiredCities = setOf("Zhengzhou")
+    val requiredCities = requiredDestinations.map { it.city }.toSet()
 }

@@ -93,7 +93,7 @@ object BackupValidator {
         val destIds = destinations.map { it.id }.toSet()
 
         // Required destinations stay in the set, with an id no destination in the file used.
-        Seed.destinations.filter { it.city in Seed.requiredCities }.forEach { required ->
+        Seed.requiredDestinations.forEach { required ->
             if (destinations.none { it.city.equals(required.city, true) && it.country.equals(required.country, true) }) {
                 val nextId = maxOf(input.destinations.maxOfOrNull { it.id } ?: 0L, destinations.maxOfOrNull { it.id } ?: 0L) + 1
                 destinations = destinations + required.copy(id = nextId)

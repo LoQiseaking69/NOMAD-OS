@@ -64,53 +64,6 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 
-data class LegView(val leg: ItineraryLegEntity, val destination: DestinationEntity?, val stay: Stay?, val estimatedCostMinor: Long?)
-
-data class UiState(
-    val loaded: Boolean = false,
-    val today: LocalDate = LocalDate.now(),
-    val profile: PlanningProfileEntity = Seed.profile,
-    val transactions: List<TransactionEntity> = emptyList(),
-    val recurring: List<RecurringIncomeEntity> = emptyList(),
-    val budgets: List<BudgetEntity> = emptyList(),
-    val destinations: List<DestinationEntity> = emptyList(),
-    val legs: List<LegView> = emptyList(),
-    val facts: List<SourcedFactEntity> = emptyList(),
-    val documents: List<DocumentEntity> = emptyList(),
-    val readiness: List<ReadinessItemEntity> = emptyList(),
-    val userReminders: List<ReminderEntity> = emptyList(),
-    val finance: FinanceSnapshot? = null,
-    val budgetStatuses: List<BudgetStatus> = emptyList(),
-    val milestones: List<MilestoneProgress> = emptyList(),
-    val recurringTotalMinor: Long = 0,
-    val itineraryIssues: List<ItineraryIssue> = emptyList(),
-    val itineraryCostMinor: Long = 0,
-    val itineraryCostComplete: Boolean = true,
-    val assessments: List<StayAssessment> = emptyList(),
-    val taxDays: Map<String, Int> = emptyMap(),
-    val upcoming: List<Reminder> = emptyList(),
-    val overdue: List<Reminder> = emptyList(),
-    val pendingRecurringCount: Int = 0,
-    val fxRates: List<FxRateEntity> = emptyList(),
-    val fx: FxTable = FxTable.EMPTY,
-    /** Last six months of actual income and spending, oldest first. */
-    val monthlyFlows: List<MonthFlow> = emptyList()
-)
-
-private data class Db(
-    val profile: PlanningProfileEntity?,
-    val transactions: List<TransactionEntity>,
-    val recurring: List<RecurringIncomeEntity>,
-    val budgets: List<BudgetEntity>,
-    val destinations: List<DestinationEntity>,
-    val legs: List<ItineraryLegEntity>,
-    val facts: List<SourcedFactEntity>,
-    val documents: List<DocumentEntity>,
-    val readiness: List<ReadinessItemEntity>,
-    val reminders: List<ReminderEntity>,
-    val fxRates: List<FxRateEntity>
-)
-
 class NomadViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = NomadRepository(NomadDatabase.get(app))
     private val dao = repo.dao
@@ -120,6 +73,13 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
     val message: StateFlow<String?> = _message.asStateFlow()
     fun clearMessage() { _message.value = null }
     private fun say(text: String) { _message.value = text }
+    private val commands = NomadCommands(dao)
+
+    /** Shows a rejected command's reason inline, or runs the write in the background and shows any warning. */
+    private fun apply(plan: Plan): String? = when (plan) {
+        is Plan.Rejected -> plan.reason
+        is Plan.Accepted -> { viewModelScope.launch { plan.run(); plan.note?.let(::say) }; null }
+    }
 
     private val first = combine(
         dao.observeProfile(), dao.observeTransactions(), dao.observeRecurring(), dao.observeBudgets(), dao.observeDestinations()
@@ -136,7 +96,7 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
             b[1] as List<SourcedFactEntity>, b[2] as List<DocumentEntity>, b[3] as List<ReadinessItemEntity>,
             b[4] as List<ReminderEntity>, fx
         )
-    }.map { derive(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
+    }.map { deriveState(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
 
     init {
         viewModelScope.launch { repo.seedIfEmpty() }
@@ -149,277 +109,65 @@ class NomadViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun derive(db: Db): UiState {
-        val today = LocalDate.now()
-        val profile = db.profile ?: Seed.profile
-        val base = profile.baseCurrency
-        val fx = db.fxRates.toFxTable(base)
-        // Other-currency entries with a recorded rate are counted in the base currency.
-        val normalized = fx.normalize(db.transactions.map { it.toLedger() })
-        val ledger = normalized.entries
-        val destById = db.destinations.associateBy { it.id }
-        val activeRecurring = db.recurring.filter { it.active && fx.canConvert(it.currency) }
-        val recurringTotal = activeRecurring.sumOf { fx.toBase(it.amountMinor, it.currency) ?: 0L }
-
-        fun monthlyCost(d: DestinationEntity): Long? = d.takeIf { it.cost().isSet }?.let { fx.toBase(it.cost().totalMonthlyMinor, it.costCurrency) }
-
-        val legViews = db.legs.map { leg ->
-            val dest = destById[leg.destinationId]
-            val stay = leg.toStay(destById)
-            val monthly = dest?.let { monthlyCost(it) }
-            val cost = if (stay != null && monthly != null) TravelEngine.prorate(monthly, stay.nights) else null
-            LegView(leg, dest, stay, cost)
-        }
-        val stays = legViews.mapNotNull { it.stay }
-        val future = legViews.filter { it.stay != null && !it.stay.depart.isBefore(today) }
-        val currentOrNext = future.minByOrNull { it.leg.arriveEpochDay }?.destination
-        val planned = currentOrNext?.let { monthlyCost(it) }
-
-        val finance = FinanceEngine.snapshot(
-            startingCapitalMinor = profile.startingCapitalMinor,
-            reserveMinor = profile.protectedReserveMinor,
-            recurringIncomeMinor = recurringTotal,
-            entries = ledger,
-            baseCurrency = base,
-            today = today,
-            plannedMonthlyCostMinor = planned
-        ).copy(convertedForeignCount = normalized.convertedCount)
-        val rules = db.facts.mapNotNull { it.toStayRule() }
-        val assessments = ComplianceEngine.assess(stays, rules)
-        val reminders = ReminderPlanner.build(assessments, db.facts, db.documents, db.readiness, db.reminders, today)
-        val thisMonth = YearMonth.from(today).toString()
-
-        return UiState(
-            loaded = db.profile != null,
-            today = today,
-            profile = profile,
-            transactions = db.transactions,
-            recurring = db.recurring,
-            budgets = db.budgets,
-            destinations = db.destinations,
-            legs = legViews,
-            facts = db.facts,
-            documents = db.documents,
-            readiness = db.readiness,
-            userReminders = db.reminders,
-            finance = finance,
-            budgetStatuses = FinanceEngine.budgetStatuses(
-                db.budgets.map { com.hermitech.nomados.domain.Budget(it.category, it.monthlyLimitMinor) }, ledger, base, YearMonth.from(today)
-            ),
-            milestones = FinanceEngine.milestoneProgress(recurringTotal, profile.milestones()),
-            recurringTotalMinor = recurringTotal,
-            itineraryIssues = TravelEngine.validate(stays),
-            itineraryCostMinor = future.sumOf { it.estimatedCostMinor ?: 0L },
-            itineraryCostComplete = future.all { it.estimatedCostMinor != null },
-            assessments = assessments,
-            taxDays = TravelEngine.daysByCountry(stays, today.year),
-            upcoming = ReminderEngine.upcoming(reminders, today),
-            overdue = ReminderEngine.overdue(reminders, today),
-            pendingRecurringCount = db.recurring.count { it.active && it.lastPostedMonth != thisMonth },
-            fxRates = db.fxRates,
-            fx = fx,
-            monthlyFlows = FinanceEngine.monthlyFlows(ledger, base, today)
-        )
-    }
-
     // ---- Ledger ---------------------------------------------------------------
 
     /** Returns null on success or an error to show inline. */
     fun addTransaction(
         amountText: String, direction: Direction, category: String, date: LocalDate, note: String, reserveOverride: Boolean,
         currencyText: String = ""
-    ): String? {
-        val amount = Money.parseToMinor(amountText) ?: return "Enter an amount like 25 or 25.50"
-        if (amount == 0L) return "Amount must be more than zero"
-        if (category.isBlank()) return "Enter a category"
-        if (date.isAfter(LocalDate.now())) return "Only record transactions that have happened. Use a budget for plans."
-        val s = state.value
-        val finance = s.finance ?: return "Still loading"
-        val currency = currencyText.trim().uppercase().ifEmpty { s.profile.baseCurrency }
-        if (!Fx.isCurrencyCode(currency)) return "Currency must be a 3-letter code such as USD or GEL"
-        // The reserve check needs the amount in the base currency.
-        val baseAmount = s.fx.toBase(amount, currency)
-        var breach = false
-        if (direction == Direction.EXPENSE) {
-            if (baseAmount == null) {
-                if (s.profile.reserveLocked && !reserveOverride) {
-                    return "Record an exchange rate for $currency first (Finance > Exchange rates) so the reserve can be checked, or tick emergency withdrawal."
-                }
-            } else {
-                val check = FinanceEngine.reserveCheck(finance.spendableMinor, baseAmount)
-                if (check is ReserveCheck.WouldBreach) {
-                    if (s.profile.reserveLocked && !reserveOverride) {
-                        return "This would take ${Money.format(check.shortfallMinor, s.profile.baseCurrency)} from the protected reserve. Tick emergency withdrawal to record it anyway."
-                    }
-                    breach = true
-                }
-            }
-            if (baseAmount == null && reserveOverride) breach = true
-        }
-        viewModelScope.launch {
-            dao.insertTransaction(
-                TransactionEntity(
-                    amountMinor = amount, currency = currency, direction = direction.name,
-                    category = category.trim(), occurredAtEpochMillis = date.toEpochMillis(),
-                    note = note.trim().ifBlank { null }, reserveOverride = breach
-                )
-            )
-        }
-        return null
-    }
+    ): String? = apply(commands.addTransaction(state.value, amountText, direction, category, date, note, reserveOverride, currencyText))
 
     // ---- Exchange rates ---------------------------------------------------------
 
     /** Records how many base-currency units one unit of [currencyText] is worth on [asOf]. */
-    fun saveFxRate(currencyText: String, rateText: String, asOf: LocalDate, source: String): String? {
-        val base = state.value.profile.baseCurrency
-        val currency = currencyText.trim().uppercase()
-        if (!Fx.isCurrencyCode(currency)) return "Currency must be a 3-letter code such as GEL"
-        if (currency == base) return "$base is your base currency"
-        val micros = Fx.parseRate(rateText) ?: return "Enter a rate above zero with up to 6 decimals, like 0.3642"
-        if (asOf.isAfter(LocalDate.now())) return "The rate date can't be in the future"
-        viewModelScope.launch {
-            dao.saveFxRate(FxRateEntity(currency, micros, asOf.toEpochDay(), source.trim()))
-        }
-        return null
-    }
+    fun saveFxRate(currencyText: String, rateText: String, asOf: LocalDate, source: String): String? =
+        apply(commands.saveFxRate(state.value, currencyText, rateText, asOf, source))
 
     fun deleteFxRate(r: FxRateEntity) = viewModelScope.launch { dao.deleteFxRate(r) }
 
     fun deleteTransaction(t: TransactionEntity) = viewModelScope.launch { dao.deleteTransaction(t) }
 
     /** Records each active recurring income not yet recorded this month as an actual transaction. */
-    fun recordRecurringIncome() = viewModelScope.launch {
-        val month = YearMonth.now().toString()
-        val due = state.value.recurring.filter { it.active && it.lastPostedMonth != month }
-        due.forEach {
-            // A zero amount is marked as recorded but adds no transaction.
-            if (it.amountMinor > 0) dao.insertTransaction(
-                TransactionEntity(
-                    amountMinor = it.amountMinor, currency = it.currency, direction = Direction.INCOME.name,
-                    category = it.label, occurredAtEpochMillis = LocalDate.now().toEpochMillis(), isRecurring = true
-                )
-            )
-            dao.saveRecurring(it.copy(lastPostedMonth = month))
-        }
-        say(if (due.isEmpty()) "Nothing left to record this month" else "Recorded ${due.size} income item(s)")
-    }
+    fun recordRecurringIncome() { apply(commands.recordRecurringIncome(state.value)) }
 
-    fun saveRecurring(id: Long, label: String, amountText: String, active: Boolean): String? {
-        val amount = Money.parseToMinor(amountText) ?: return "Enter an amount"
-        if (label.isBlank()) return "Enter a label"
-        val existing = state.value.recurring.firstOrNull { it.id == id }
-        viewModelScope.launch {
-            dao.saveRecurring(
-                existing?.copy(label = label.trim(), amountMinor = amount, active = active)
-                    ?: RecurringIncomeEntity(label = label.trim(), amountMinor = amount, active = active)
-            )
-        }
-        return null
-    }
+    fun saveRecurring(id: Long, label: String, amountText: String, active: Boolean): String? =
+        apply(commands.saveRecurring(state.value, id, label, amountText, active))
 
     fun deleteRecurring(r: RecurringIncomeEntity) = viewModelScope.launch { dao.deleteRecurring(r) }
 
-    fun saveBudget(category: String, amountText: String): String? {
-        val amount = Money.parseToMinor(amountText) ?: return "Enter a monthly limit"
-        if (category.isBlank()) return "Enter a category"
-        viewModelScope.launch { dao.saveBudget(BudgetEntity(category.trim(), amount)) }
-        return null
-    }
+    fun saveBudget(category: String, amountText: String): String? = apply(commands.saveBudget(category, amountText))
 
     fun deleteBudget(b: BudgetEntity) = viewModelScope.launch { dao.deleteBudget(b) }
 
-    fun saveProfile(startText: String, reserveText: String, locked: Boolean, milestonesText: String): String? {
-        val start = Money.parseToMinor(startText) ?: return "Enter starting capital"
-        val reserve = Money.parseToMinor(reserveText) ?: return "Enter the protected reserve"
-        if (reserve > start) return "The reserve can't be larger than starting capital"
-        val milestones = milestonesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            .map { Money.parseToMinor(it) ?: return "Milestones must be amounts separated by commas" }
-        viewModelScope.launch {
-            dao.saveProfile(
-                state.value.profile.copy(
-                    startingCapitalMinor = start, protectedReserveMinor = reserve, reserveLocked = locked,
-                    milestonesCsv = milestones.sorted().joinToString(",")
-                )
-            )
-        }
-        return null
-    }
+    fun saveProfile(startText: String, reserveText: String, locked: Boolean, milestonesText: String): String? =
+        apply(commands.saveProfile(state.value, startText, reserveText, locked, milestonesText))
 
     // ---- Destinations and itinerary -------------------------------------------
 
-    fun saveDestination(d: DestinationEntity): String? {
-        if (d.city.isBlank() || d.country.isBlank()) return "Enter a city and country"
-        if (TravelEngine.isExcludedCountry(d.country)) return "Thailand is excluded from destinations"
-        viewModelScope.launch { dao.saveDestination(d.copy(city = d.city.trim(), country = d.country.trim())) }
-        return null
-    }
+    fun saveDestination(d: DestinationEntity): String? = apply(commands.saveDestination(d))
 
-    fun deleteDestination(d: DestinationEntity): String? {
-        if (d.city in Seed.requiredCities) return "${d.city} must stay in the destination set"
-        viewModelScope.launch {
-            dao.deleteLegsForDestination(d.id)
-            dao.deleteDestination(d)
-        }
-        return null
-    }
+    fun deleteDestination(d: DestinationEntity): String? = apply(commands.deleteDestination(state.value, d.id))
 
     fun saveLeg(
         id: Long, destinationId: Long, arrive: LocalDate, depart: LocalDate, mode: String,
         requested: BookingStatus, confirmationRef: String, note: String
-    ): String? {
-        val dest = state.value.destinations.firstOrNull { it.id == destinationId } ?: return "Pick a destination"
-        if (TravelEngine.isExcludedCountry(dest.country)) return "Thailand is excluded from itineraries"
-        if (depart.isBefore(arrive)) return "Departure must be on or after arrival"
-        val status = ComplianceEngine.effectiveStatus(requested, confirmationRef)
-        val warning = if (requested == BookingStatus.CONFIRMED && status != BookingStatus.CONFIRMED) "Saved as planned: a confirmation reference is required" else null
-        viewModelScope.launch {
-            dao.saveLeg(
-                ItineraryLegEntity(
-                    id = id, destinationId = destinationId, arriveEpochDay = arrive.toEpochDay(), departEpochDay = depart.toEpochDay(),
-                    transportMode = mode.trim(), bookingStatus = status.name,
-                    confirmationRef = confirmationRef.trim().ifBlank { null }, note = note.trim()
-                )
-            )
-            warning?.let { say(it) }
-        }
-        return null
-    }
+    ): String? = apply(commands.saveLeg(state.value, id, destinationId, arrive, depart, mode, requested, confirmationRef, note))
 
     fun deleteLeg(l: ItineraryLegEntity) = viewModelScope.launch { dao.deleteLeg(l) }
 
     // ---- Sourced facts ----------------------------------------------------------
 
-    fun saveFact(f: SourcedFactEntity): String? {
-        if (f.title.isBlank() || f.country.isBlank()) return "Enter a country and title"
-        val check = ComplianceEngine.checkFact(f.sourceUrl, f.jurisdiction, f.retrievedAtMillis)
-        if (!check.valid) return check.problems.joinToString(". ")
-        if (TravelEngine.isExcludedCountry(f.country)) return "Thailand is excluded"
-        viewModelScope.launch { dao.saveFact(f.copy(sourceUrl = f.sourceUrl.trim(), jurisdiction = f.jurisdiction.trim())) }
-        return null
-    }
+    fun saveFact(f: SourcedFactEntity): String? = apply(commands.saveFact(f))
 
     fun deleteFact(f: SourcedFactEntity) = viewModelScope.launch { dao.deleteFact(f) }
 
     // ---- Readiness and reminders -------------------------------------------------
 
-    fun saveReadiness(item: ReadinessItemEntity, requestConfirmed: Boolean): String? {
-        if (item.title.isBlank()) return "Enter a title"
-        val status = ComplianceEngine.effectiveStatus(if (requestConfirmed) BookingStatus.CONFIRMED else BookingStatus.PLANNED, item.confirmationRef)
-        viewModelScope.launch {
-            dao.saveReadiness(item.copy(status = status.name, confirmationRef = item.confirmationRef?.trim()?.ifBlank { null }))
-            if (requestConfirmed && status != BookingStatus.CONFIRMED) say("Saved as not confirmed: a confirmation reference is required")
-        }
-        return null
-    }
+    fun saveReadiness(item: ReadinessItemEntity, requestConfirmed: Boolean): String? = apply(commands.saveReadiness(item, requestConfirmed))
 
     fun deleteReadiness(item: ReadinessItemEntity) = viewModelScope.launch { dao.deleteReadiness(item) }
 
-    fun addReminder(title: String, due: LocalDate): String? {
-        if (title.isBlank()) return "Enter a title"
-        viewModelScope.launch { dao.saveReminder(ReminderEntity(title = title.trim(), dueEpochDay = due.toEpochDay())) }
-        return null
-    }
+    fun addReminder(title: String, due: LocalDate): String? = apply(commands.addReminder(title, due))
 
     fun completeReminder(r: ReminderEntity) = viewModelScope.launch { dao.saveReminder(r.copy(done = true)) }
     fun deleteReminder(r: ReminderEntity) = viewModelScope.launch { dao.deleteReminder(r) }

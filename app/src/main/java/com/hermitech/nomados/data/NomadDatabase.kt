@@ -1,5 +1,9 @@
 package com.hermitech.nomados.data
 
+import com.hermitech.nomados.wealth.WealthAgentEntity
+import com.hermitech.nomados.wealth.WealthDao
+import com.hermitech.nomados.wealth.WealthNoteEntity
+import com.hermitech.nomados.wealth.WealthProposalEntity
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
@@ -13,13 +17,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BudgetEntity::class, DestinationEntity::class, ItineraryLegEntity::class,
         SourcedFactEntity::class, DocumentEntity::class, ReadinessItemEntity::class,
         ReminderEntity::class, FxRateEntity::class, AccountConnectionEntity::class,
-        AccountEventEntity::class, ArbitrageOpportunityEntity::class, IntegrationAuditEntity::class
+        AccountEventEntity::class, ArbitrageOpportunityEntity::class, IntegrationAuditEntity::class,
+        WealthAgentEntity::class, WealthNoteEntity::class, WealthProposalEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class NomadDatabase : RoomDatabase() {
     abstract fun nomadDao(): NomadDao
+    abstract fun wealthDao(): WealthDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -37,11 +43,20 @@ abstract class NomadDatabase : RoomDatabase() {
             }
         }
 
+        /** The wealth desk tables (agents, their notes and proposals). */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `wealth_agents` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `focus` TEXT NOT NULL, `soul` TEXT NOT NULL, `soulVersion` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `lastSeenMillis` INTEGER, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `wealth_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `agentId` TEXT NOT NULL, `state` TEXT NOT NULL, `text` TEXT NOT NULL, `ref` TEXT, `atMillis` INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `wealth_proposals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `agentId` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `detail` TEXT NOT NULL, `amountMinor` INTEGER, `currency` TEXT, `undo` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `decidedAtMillis` INTEGER, `decisionNote` TEXT)")
+            }
+        }
+
         @Volatile private var instance: NomadDatabase? = null
 
         fun get(context: Context): NomadDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, NomadDatabase::class.java, "nomad.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { instance = it }
         }

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "wealth-lead",
+    "title": "Wealth Strategist",
+    "focus": "Owns the overall plan and the weekly review"
+  },
+  {
+    "id": "treasury",
+    "title": "Treasury and Runway",
+    "focus": "Cash, runway, the reserve and currencies"
+  },
+  {
+    "id": "trading-desk",
+    "title": "Trading Systems Overseer",
+    "focus": "Oversees Ant's own trading systems; never trades itself"
+  },
+  {
+    "id": "tax-residency",
+    "title": "Tax and Residency",
+    "focus": "Cross-border tax position and residency days"
+  },
+  {
+    "id": "risk-protection",
+    "title": "Risk and Protection",
+    "focus": "Downside limits, insurance and account safety"
+  },
+  {
+    "id": "income-growth",
+    "title": "Income and Opportunity",
+    "focus": "New income streams and the arbitrage desk"
+  }
+]
