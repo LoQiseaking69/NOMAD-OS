@@ -24,6 +24,11 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material.icons.filled.Hub
+import com.hermitech.nomados.api.NomadApiService
+import com.hermitech.nomados.ui.AgentsScreen
+import com.hermitech.nomados.wealth.ProposalStatus
+import com.hermitech.nomados.wealth.WealthViewModel
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,6 +62,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ReminderScheduler.ensureChannel(this)
+        // Starts the local API if it's switched on (NOMAD OS → Agents → API).
+        runCatching { NomadApiService.sync(this) }
         setContent { NomadTheme { NomadApp() } }
     }
 }
@@ -69,12 +76,15 @@ private val TABS = listOf(
     Tab("Travel", Icons.Default.Flight),
     Tab("Comply", Icons.Default.Gavel),
     Tab("Safety", Icons.Default.Shield),
-    Tab("Arbitrage", Icons.Default.Storefront)
+    Tab("Arbitrage", Icons.Default.Storefront),
+    Tab("Agents", Icons.Default.Hub)
 )
 
 @Composable
 private fun NomadApp(vm: NomadViewModel = viewModel()) {
     val arbitrageVm: ArbitrageViewModel = viewModel()
+    val wealthVm: WealthViewModel = viewModel()
+    val pendingProposals by wealthVm.proposals.collectAsState()
     val state by vm.state.collectAsState()
     val message by vm.message.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -108,7 +118,8 @@ private fun NomadApp(vm: NomadViewModel = viewModel()) {
                     state.itineraryIssues.size,
                     state.assessments.count { it.overstay },
                     0,
-                    0
+                    0,
+                    pendingProposals.count { it.status == ProposalStatus.PENDING }
                 )
                 TABS.forEachIndexed { i, t ->
                     val count = badges[i]
@@ -141,7 +152,8 @@ private fun NomadApp(vm: NomadViewModel = viewModel()) {
                 2 -> TravelScreen(state, vm)
                 3 -> ComplianceScreen(state, vm)
                 4 -> SafetyScreen(state, vm)
-                else -> ArbitrageScreen(arbitrageVm)
+                5 -> ArbitrageScreen(arbitrageVm)
+                else -> AgentsScreen(wealthVm)
             }
         }
     }

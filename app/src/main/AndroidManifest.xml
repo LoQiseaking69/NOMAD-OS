@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Re-registers reminder alarms after a restart (alarms do not survive a reboot). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The local API (Agents → API) can keep running in the background as a foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:allowBackup="false"
@@ -22,6 +25,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Local API on 127.0.0.1 for CortexBoard and the wealth desk agents. Not exported: nothing can bind to it. -->
+        <service
+            android:name=".api.NomadApiService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local loopback API so the owner's own apps and agents can read and update NOMAD OS on this device" />
+        </service>
 
         <receiver
             android:name=".reminders.ReminderReceiver"

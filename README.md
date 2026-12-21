@@ -16,7 +16,7 @@
   </p>
 </div>
 
-## Current implementation status (v0.2.0)
+## Current implementation status (v0.4.0)
 
 The app is hybrid: Room provides resilient local read/write access, while configured APIs and MCP connectors synchronize finance, operations, and sourced records when connected. Sync status and stale data remain explicit.
 
@@ -27,6 +27,8 @@ The app is hybrid: Room provides resilient local read/write access, while config
 - **Safety:** document vault encrypted with AES-256-GCM using a key in the Android Keystore; insurance, health, connectivity and emergency-contact records; shareable emergency packet; JSON backup and restore.
 - **Reminders:** notifications at 9:00 on the due day for stay limits (7 days ahead), document, cover and rule expiry (30 days ahead), and your own reminders. Alarms are re-registered after a restart, an app update, a clock change or a time-zone change, and each reminder is notified once (editing data no longer repeats today's notifications).
 - **Backup safety:** a restored backup is checked first. Damaged files (repeated ids, unknown entries, negative amounts, vault file names outside the vault) are refused with nothing changed; data-rule breaks are repaired and listed (Thailand entries removed, Zhengzhou added back, confirmations without a reference set to planned, unsourced facts set to unverified). Files over 20 MB are refused.
+- **Local API:** an MCP server on this phone only (127.0.0.1:8791) covering every area above, with a read and a write switch per area, one token per client and every write logged. CortexBoard connects to it, and so do the wealth desk agents. See `docs/API.md`.
+- **Agents → Wealth desk:** six Hermes agents for Ant's personal wealth strategy (strategist, treasury, trading-systems overseer, tax and residency, risk and protection, income), each with its own soul.md (`app/src/main/assets/wealth/`, editable in the app with version history). They post live notes and file proposals; Ant approves or rejects them in the app. NOMAD OS never moves money or trades.
 - **Quality:** unit tests for the finance, travel, compliance, money, reminder, alarm-planning, backup and vault-path logic (run by the build scripts); content descriptions and heading semantics for screen readers.
 
 ## Baseline profile
@@ -34,7 +36,7 @@ The app is hybrid: Room provides resilient local read/write access, while config
 - Monthly recurring income: USD 0 until configured
 - Protected reserve: USD 0 until configured
 - Income milestones: none until configured
-- Destinations: empty until configured
+- Destinations: Zhengzhou only (required by the data rules), with no cost estimate until you enter one
 
 ## Repository layout
 ```
@@ -46,6 +48,10 @@ NOMAD-OS/
 │   ├── data/                  Room entities, DAO, database, seed data, backup codec, emergency packet
 │   ├── security/              Keystore encryption and document vault
 │   ├── reminders/             Notification scheduling and reboot/time-zone re-registration
+│   ├── api/                   Local MCP API: settings, tools, loopback server, background service
+│   ├── wealth/                Wealth desk agents, notes and proposals
+│   ├── NomadCommands.kt       Every validated change, shared by the screens and the API
+│   ├── NomadState.kt          State derivation shared by the screens and the API
 │   └── ui/                    Compose screens and shared components
 ├── app/src/test/              Unit tests for domain/
 ├── build.cmd, build.ps1       Windows build script
